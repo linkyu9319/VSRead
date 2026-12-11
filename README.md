@@ -1,6 +1,6 @@
 # 🥬 VSRead | 青菜阅读
 
-青菜阅读（VSRead）是面向 CodeBuddy IDE 和 Visual Studio Code 的电子书阅读扩展，支持本地 EPUB、TXT、PDF，以及可配置的在线书源。书库、阅读进度、偏好和章节缓存保存在本机。
+青菜阅读（VSRead）提供 CodeBuddy IDE、Visual Studio Code 扩展和 Windows 桌面版，支持本地 EPUB、TXT、PDF，以及可配置的在线书源。书库、阅读进度、偏好和章节缓存保存在本机。
 
 ![青菜阅读：IDE 侧栏入口与本地、在线书籍统一书架](docs/images/bookshelf.png)
 
@@ -31,6 +31,12 @@
 阅读器右上角提供“我的书架”和“阅读设置”。设置支持点击面板外区域或按 `Esc` 关闭。
 
 点击“专注阅读”或按 `Ctrl+Alt+H`（macOS：`⌘+⌥+H`），可收起品牌、书名、目录、工具栏与状态栏，标签页改用普通文件图标和 `notes.txt` 名称。按 `Esc`、再次使用快捷键，或悬停右上角点击恢复按钮退出；阅读位置继续自动保存。滚动模式下使用 `↑` / `↓` 章内滚动，`←` / `→` 与 `PageUp` / `PageDown` 前后阅读，在线阅读的左右键直接切章。
+
+### Windows 桌面版
+
+从 [GitHub Releases](https://github.com/linkyu9319/VSRead/releases/latest) 下载 `vsread-desktop-*-win32-x64.exe`，在 Windows 上双击运行。左上角文件夹可以导入本地电子书，“文件”中可打开书架和在线书源。文档默认以白纸样式显示，书名和章节目录收起，从“导航”可使用目录、查找及在线章节工具。书库和进度保存在 `%APPDATA%\VSRead Desktop`，更新时下载并运行新版 EXE 即可。
+
+从源码运行使用 `npm run desktop`。执行 `npm run desktop:package` 可在 `dist/windows` 生成单文件便携 EXE，执行 `npm run desktop:test` 可在 Electron 中运行桌面端回归。
 
 ## 在线书源
 

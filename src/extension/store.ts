@@ -1,12 +1,14 @@
 import { mkdir, readFile, rename, writeFile, copyFile } from 'node:fs/promises';
 import path from 'node:path';
-import { DEFAULT_SETTINGS, type Library } from '../shared/model';
+import { DEFAULT_SETTINGS, type Library, type ReaderSettings } from '../shared/model';
 import { isRecord, normalizeSettings } from '../shared/validation';
 
 export class LibraryStore {
   private queue: Promise<void> = Promise.resolve();
-  data: Library = { version: 1, books: [], settings: { ...DEFAULT_SETTINGS } };
-  constructor(readonly root: string) {}
+  data: Library;
+  constructor(readonly root: string, defaults: ReaderSettings = DEFAULT_SETTINGS) {
+    this.data = { version: 1, books: [], settings: { ...defaults } };
+  }
 
   async load(): Promise<void> {
     await mkdir(path.join(this.root, 'books'), { recursive: true });

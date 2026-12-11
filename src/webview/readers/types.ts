@@ -22,9 +22,13 @@ export function progress(position: ReadingPosition, percentage: number): Progres
   return { position, percentage: Math.min(1, Math.max(0, percentage)), updatedAt: new Date().toISOString() };
 }
 export function readingColors(settings: ReaderSettings): { background: string; foreground: string } {
+  const app = document.querySelector<HTMLElement>('.app');
+  const css = getComputedStyle(app ?? document.body);
+  if (app?.dataset.platform === 'desktop') {
+    return { background: css.getPropertyValue('--bg').trim(), foreground: css.getPropertyValue('--fg').trim() };
+  }
   if (settings.theme === 'custom') return { background: settings.backgroundColor, foreground: settings.textColor };
   if (settings.theme === 'light') return { background: '#faf8f2', foreground: '#302e2a' };
   if (settings.theme === 'dark') return { background: '#1c2025', foreground: '#d4d7d9' };
-  const css = getComputedStyle(document.querySelector('.app') ?? document.body);
   return { background: css.getPropertyValue('--vscode-editor-background').trim() || '#1e2227', foreground: css.getPropertyValue('--vscode-editor-foreground').trim() || '#d7dce2' };
 }

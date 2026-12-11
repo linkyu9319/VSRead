@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { DEFAULT_SETTINGS, type BookRecord, type Library, type OpenBook, type Progress, type ReaderSettings, type TextEncoding } from '../shared/model';
-import { rememberBook, rememberFocus, rememberOnline, request, savedView } from './bridge';
+import { isDesktop, onDesktopClose, rememberBook, rememberFocus, rememberOnline, request, savedView } from './bridge';
 import { ProgressWriter } from './progressWriter';
 import { flushReadingProgress } from './readingProgress';
 import { Bookshelf } from './components/Bookshelf';
@@ -11,6 +11,7 @@ import { formatPercentage } from '../shared/format';
 import { customThemeStyle } from './theme';
 import { OnlineHub } from './components/OnlineHub';
 import { UpdatesPanel } from './components/UpdatesPanel';
+import { DesktopToolbar, type DesktopRibbonTab } from './components/DesktopToolbar';
 import type { UpdateInstallResult, UpdateStatus } from '../shared/online';
 import './online.css';
 
@@ -29,7 +30,8 @@ export function App() {
   const [library, setLibrary] = useState<Library>({ version: 1, books: [], settings: DEFAULT_SETTINGS });
   const [source, setSource] = useState<OpenBook>();
   const [settingsVisible, setSettingsVisible] = useState(false);
-  const [page, setPage] = useState<'shelf' | 'online'>('shelf');
+  const [page, setPage] = useState<'workspace' | 'shelf' | 'online'>(isDesktop ? 'workspace' : 'shelf');
+  const [ribbonTab, setRibbonTab] = useState<DesktopRibbonTab>('format');
   const [initialOnlineBookId, setInitialOnlineBookId] = useState<string>();
   const [onlineNavVersion, setOnlineNavVersion] = useState(0);
   const [updatesVisible, setUpdatesVisible] = useState(false);
@@ -80,15 +82,18 @@ export function App() {
   });
   const showOnline = useCallback(() => {
     opening.current++; setSource(undefined); setPage('online'); setInitialOnlineBookId(undefined); setOnlineNavVersion(value => value + 1); setSettingsVisible(false); setUpdatesVisible(false);
+    if (isDesktop) setRibbonTab('file');
     rememberOnline();
     void writer.current!.flush();
   }, []);
   const showShelf = () => {
     opening.current++; setSource(undefined); setPage('shelf'); setInitialOnlineBookId(undefined); rememberBook();
+    if (isDesktop) { setRibbonTab('file'); setSettingsVisible(false); setUpdatesVisible(false); }
     void writer.current!.flush();
   };
   const openOnline = (id: string) => {
     opening.current++; setSource(undefined); setPage('online'); setInitialOnlineBookId(id); setSettingsVisible(false); setUpdatesVisible(false);
+    if (isDesktop) setRibbonTab('format');
     rememberOnline(id);
     void writer.current!.flush();
   };
@@ -100,6 +105,7 @@ export function App() {
       const next = await request('open', { id });
       if (opening.current !== token) return;
       setError(''); setPage('shelf'); setSource(next); rememberBook(id);
+      if (isDesktop) { setRibbonTab('format'); setSettingsVisible(false); setUpdatesVisible(false); }
     } catch (error) { reportError(error); }
   }, [reportError]);
 
@@ -111,8 +117,11 @@ export function App() {
       if (typeof data.initialFocus === 'boolean') setFocusMode(data.initialFocus);
       if (initialToken !== opening.current) return;
       if (data.initialView === 'online') showOnline();
-      else if (restored.view === 'online') { setPage('online'); setInitialOnlineBookId(restored.onlineBookId); }
-      else if (data.lastBookId && data.books.some(book => book.id === data.lastBookId)) void open(data.lastBookId);
+      else if (restored.view === 'online' && (!isDesktop || restored.onlineBookId)) { setPage('online'); setInitialOnlineBookId(restored.onlineBookId); }
+      else {
+        const recentId = isDesktop ? restored.bookId : data.lastBookId;
+        if (recentId && data.books.some(book => book.id === recentId)) void open(recentId);
+      }
     }).catch(reportError).finally(() => setInitializing(false));
     const update = (event: MessageEvent) => {
       if (event.data?.event === 'focus' && typeof event.data.enabled === 'boolean') { setFocusMode(event.data.enabled); return; }
@@ -124,12 +133,15 @@ export function App() {
       if (nextBookId) void open(nextBookId);
     };
     const flush = () => { void writer.current!.flush(); };
+    const unlistenClose = onDesktopClose(async () => {
+      await Promise.all([writer.current!.flush(), flushReadingProgress(), settingsQueue.current]);
+    });
     window.addEventListener('message', update);
     window.addEventListener('pagehide', flush);
     window.addEventListener('beforeunload', flush);
     document.addEventListener('visibilitychange', flush);
     return () => {
-      flush(); window.removeEventListener('message', update); window.removeEventListener('pagehide', flush);
+      unlistenClose(); flush(); window.removeEventListener('message', update); window.removeEventListener('pagehide', flush);
       window.removeEventListener('beforeunload', flush); document.removeEventListener('visibilitychange', flush);
     };
   }, [open, reportError, showOnline]);
@@ -209,20 +221,47 @@ export function App() {
     // 凭据操作与检查共用锁，释放后再重查；关闭弹层不会被异步结果重新打开。
     if (changed) await checkUpdates(false);
   };
-  return <div className="app" data-theme={library.settings.theme} data-focus={focusMode ? 'true' : undefined} style={customThemeStyle(library.settings)} onPointerDownCapture={event => {
+  const toggleSettings = () => { setUpdatesVisible(false); setSettingsVisible(!settingsVisible); };
+  const selectRibbonTab = (tab: DesktopRibbonTab) => {
+    setRibbonTab(tab);
+    setSettingsVisible(false);
+    setUpdatesVisible(false);
+  };
+  const showWorkspace = () => {
+    opening.current++;
+    setSource(undefined); setPage('workspace'); setInitialOnlineBookId(undefined); selectRibbonTab('format');
+    rememberBook();
+    void writer.current!.flush();
+  };
+  const themeStyle = customThemeStyle(library.settings);
+  const appStyle = isDesktop ? { ...themeStyle, '--desktop-reading-width': `${library.settings.maxWidth}px` } as CSSProperties : themeStyle;
+  return <div className="app" data-platform={isDesktop ? 'desktop' : undefined} data-ribbon={isDesktop ? ribbonTab : undefined} data-theme={library.settings.theme} data-focus={focusMode ? 'true' : undefined} style={appStyle} onPointerDownCapture={event => {
     if (settingsVisible && event.target instanceof Element && !event.target.closest('.settings-panel, [data-settings-toggle]')) setSettingsVisible(false);
     if (updatesVisible && event.target instanceof Element && !event.target.closest('.update-panel, [data-update-toggle]')) setUpdatesVisible(false);
   }}>
+    {isDesktop ? <DesktopToolbar tab={ribbonTab} format={source?.book.format} settings={library.settings}
+      busy={busy || initializing} settingsVisible={settingsVisible} updatesVisible={updatesVisible} settingsToggle={settingsToggle}
+      onTab={selectRibbonTab} onChange={updateSettings} onShelf={showShelf} onOnline={showOnline} onImport={() => void importBooks()}
+      onBlank={showWorkspace} onSettings={toggleSettings} onUpdates={showUpdates} onFocus={() => setFocusMode(true)}
+      onLogs={() => { void request('diagnostics.open', undefined).catch(reportError); }} /> :
     <header className="app-header"><button className="brand" onClick={showShelf} aria-label="返回书架" title="VSRead · 青菜阅读"><span className="brand-mark vegetable-mark" aria-hidden="true">🥬</span>VS<span className="brand-read">Read</span><small className="brand-cn">青菜阅读</small></button><span className="header-divider" />
       <div className="header-title">{source ? <><span>{currentBook?.title ?? source.book.title}</span><small>{currentBook?.author || source.book.format.toUpperCase()}</small></> : <span className="muted">{page === 'online' ? '在线书源' : '你的阅读空间'}</span>}</div>
       <div className="header-actions">{(source || page === 'online') && <button className="text-button header-action" onClick={showShelf} title="我的书架" aria-label="我的书架"><Icon name="shelf" /><span>我的书架</span></button>}<button className={`text-button header-action ${page === 'online' ? 'active' : ''}`} onClick={showOnline} aria-label="在线书源"><Icon name="globe" /><span>在线书源</span></button><button data-update-toggle className={`text-button header-action ${updatesVisible ? 'active' : ''}`} onClick={showUpdates} aria-label="检查更新"><Icon name="update" /><span>检查更新</span></button><button ref={settingsToggle} data-settings-toggle className={`text-button header-action ${settingsVisible ? 'active' : ''}`} onClick={() => { setUpdatesVisible(false); setSettingsVisible(!settingsVisible); }} title="调整背景、字号与行距" aria-label="阅读设置" aria-controls="reading-settings" aria-expanded={settingsVisible}><Icon name="settings" /><span>阅读设置</span></button><button className="text-button header-action" onClick={() => setFocusMode(true)} title="隐藏名称、工具栏与目录 · Ctrl+Alt+H" aria-label="专注阅读"><Icon name="focus" /><span>专注阅读</span></button></div>
-    </header>
+    </header>}
     {focusMode && <button className="focus-restore icon-button" aria-label="退出专注阅读" title="恢复界面 · Esc / Ctrl+Alt+H" onClick={() => setFocusMode(false)}><Icon name="focus" size={16} /></button>}
     {error && <div className="error-banner" role="alert"><span>{error}</span><button className="text-button" onClick={() => { void request('diagnostics.open', undefined).catch(reportError); }}>查看日志</button><button className="icon-button" aria-label="关闭提示" onClick={() => setError('')}><Icon name="close" size={15} /></button></div>}
-    <main>{initializing ? <div className="initial-loading"><span className="spinner" />正在打开书架…</div> : page === 'online' ? <OnlineHub settings={library.settings} onError={reportError} initialBookId={initialOnlineBookId} resetVersion={onlineNavVersion} onBackToShelf={showShelf} /> : source ? <ReaderView key={source.book.id + (source.book.encoding ?? '')} source={source} settings={library.settings} onProgress={onProgress} onMetadata={onMetadata} onError={reportError} onEncoding={encoding => { if (!busy) void changeEncoding(encoding); }} /> : <Bookshelf books={library.books} busy={busy} onOpen={id => void open(id)} onOpenOnline={openOnline} onShowSources={showOnline} onError={reportError} onImport={() => void importBooks()} onPin={(id, pinned) => { void request('pin', { id, pinned }).then(setLibrary).catch(reportError); }} onRemove={id => { void writer.current!.flush().then(() => request('remove', { id })).then(setLibrary).catch(reportError); }} />}</main>
+    <main>{page === 'workspace' ? <div className="desktop-blank-stage"><div className="desktop-blank-sheet" role="region" aria-label="空白文档" /></div>
+      : initializing ? <div className="initial-loading"><span className="spinner" />正在打开书架…</div>
+      : page === 'online' ? <OnlineHub settings={library.settings} onError={reportError} initialBookId={initialOnlineBookId} resetVersion={onlineNavVersion} onBackToShelf={showShelf} />
+      : source ? <ReaderView key={source.book.id + (source.book.encoding ?? '')} source={source} settings={library.settings} onProgress={onProgress} onMetadata={onMetadata} onError={reportError} onEncoding={encoding => { if (!busy) void changeEncoding(encoding); }} />
+      : <Bookshelf books={library.books} busy={busy} onOpen={id => void open(id)} onOpenOnline={openOnline} onShowSources={showOnline} onError={reportError} onImport={() => void importBooks()} onPin={(id, pinned) => { void request('pin', { id, pinned }).then(setLibrary).catch(reportError); }} onRemove={id => { void writer.current!.flush().then(() => request('remove', { id })).then(setLibrary).catch(reportError); }} />}
+    </main>
     {(settingsVisible || updatesVisible) && <div className="settings-dismiss" aria-hidden="true" />}
-    {settingsVisible && <Settings value={library.settings} format={source?.book.format} onChange={updateSettings} onClose={() => { setSettingsVisible(false); settingsToggle.current?.focus(); }} />}
-    {updatesVisible && <UpdatesPanel status={updateStatus} checking={checkingUpdates} installing={installingUpdate} reloading={reloadingUpdate} installResult={updateInstallResult} error={updateError} onCheck={() => { void checkUpdates(); }} onInstall={() => { void installUpdate(); }} onReload={() => { void reloadUpdate(); }} onOpen={() => { void request('updates.open', undefined).catch(reportError); }} onAuth={action => { void updateAuth(action); }} onClose={() => setUpdatesVisible(false)} />}
-    <footer className="app-status"><span><span className="status-dot" /> {page === 'online' ? 'ONLINE / LOCAL CACHE' : 'LOCAL / OFFLINE'}</span>{source ? <><span className="save-indicator"><Icon name="check" size={12} />{saveState}</span><span className="reading-percentage">{currentBook?.progress?.position.format === 'pdf' && `第 ${currentBook.progress.position.page} 页 · `}{formatPercentage(currentBook?.progress?.percentage)}</span></> : <span>留一点时间，给好故事。</span>}</footer>
+    {settingsVisible && <Settings value={library.settings} desktop={isDesktop} format={source?.book.format} onChange={updateSettings} onClose={() => { setSettingsVisible(false); settingsToggle.current?.focus(); }} />}
+    {updatesVisible && <UpdatesPanel desktop={isDesktop} status={updateStatus} checking={checkingUpdates} installing={installingUpdate} reloading={reloadingUpdate} installResult={updateInstallResult} error={updateError} onCheck={() => { void checkUpdates(); }} onInstall={() => { void installUpdate(); }} onReload={() => { void reloadUpdate(); }} onOpen={() => { void request('updates.open', undefined).catch(reportError); }} onAuth={action => { void updateAuth(action); }} onClose={() => setUpdatesVisible(false)} />}
+    <footer className="app-status">
+      <span><span className="status-dot" /> {isDesktop ? source ? '只读文档' : '就绪' : page === 'online' ? 'ONLINE / LOCAL CACHE' : 'LOCAL / OFFLINE'}</span>
+      {source ? <><span className="save-indicator"><Icon name="check" size={12} />{saveState}</span><span className="reading-percentage">{currentBook?.progress?.position.format === 'pdf' && `第 ${currentBook.progress.position.page} 页 · `}{formatPercentage(currentBook?.progress?.percentage)}</span></> : !isDesktop && <span>留一点时间，给好故事。</span>}
+    </footer>
   </div>;
 }

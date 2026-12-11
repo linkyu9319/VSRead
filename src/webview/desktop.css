@@ -1,0 +1,131 @@
+.app[data-platform="desktop"] {
+  --desktop-workspace: #e1e6ed;
+  --desktop-ui: #f6f8fb;
+  --desktop-rail: #edf1f6;
+  --desktop-outline: #cbd2dd;
+  --desktop-paper-shadow: 0 1px 3px #26334926, 0 8px 28px #2633490f;
+  --accent: #435584;
+  --desktop-inset: clamp(20px, 3.2vw, 44px);
+  --desktop-page-width: clamp(408px, calc(var(--desktop-reading-width, 830px) - 70px), 1330px);
+}
+.app[data-platform="desktop"]:is([data-theme="light"], [data-theme="ide"]) {
+  color-scheme: light;
+  --bg: #ffffff;
+  --fg: #242b36;
+  --panel: var(--desktop-ui);
+  --border: var(--desktop-outline);
+  --muted: #536074;
+  --vscode-editor-background: var(--bg);
+  --vscode-editor-foreground: var(--fg);
+}
+.app[data-platform="desktop"][data-theme="dark"] {
+  --desktop-workspace: #181d26;
+  --desktop-ui: #232a35;
+  --desktop-rail: #1e2530;
+  --desktop-outline: #3a465a;
+  --desktop-paper-shadow: 0 1px 3px #0008, 0 8px 28px #0004;
+  --accent: #aebde8;
+}
+@media (prefers-color-scheme: dark) {
+  .app[data-platform="desktop"][data-theme="ide"] {
+    color-scheme: dark;
+    --desktop-workspace: #181d26;
+    --desktop-ui: #232a35;
+    --desktop-rail: #1e2530;
+    --desktop-outline: #3a465a;
+    --desktop-paper-shadow: 0 1px 3px #0008, 0 8px 28px #0004;
+    --bg: #282e38;
+    --fg: #e1e8f2;
+    --muted: #a6b1c4;
+    --accent: #aebde8;
+  }
+}
+.app[data-platform="desktop"][data-theme="custom"] {
+  --desktop-ui: var(--panel);
+  --desktop-rail: color-mix(in srgb, var(--bg) 94%, var(--fg));
+  --desktop-outline: var(--border);
+  --desktop-workspace: color-mix(in srgb, var(--bg) 90%, var(--fg));
+}
+
+.desktop-header.app-header {
+  align-items: stretch;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 0;
+  min-height: 0;
+  padding: 0;
+  background: var(--desktop-ui);
+  border-color: var(--desktop-outline);
+}
+.desktop-titlebar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  padding: 2px 18px 0;
+  min-height: 32px;
+  background: var(--desktop-rail);
+}
+.desktop-titlebar > span { color: var(--muted); font-size: 12px; }
+.desktop-open { justify-self: start; color: var(--accent); }
+.desktop-tabs {
+  min-height: 33px;
+  display: flex;
+  gap: 6px;
+  padding: 0 15px;
+  align-items: stretch;
+  background: var(--desktop-rail);
+  border-bottom: 1px solid var(--desktop-outline);
+}
+.desktop-tabs > button { padding: 0 16px; font-size: 12px; border-bottom: 2px solid transparent; }
+.desktop-tabs > button[aria-pressed="true"] { border-color: var(--accent); background: var(--desktop-ui); color: var(--accent); font-weight: 650; }
+.app[data-platform="desktop"]:not(:has(.reader-view, .online-reader)) [data-ribbon-tab="navigation"] { display: none; }
+.desktop-ribbon { min-height: 74px; display: flex; align-items: stretch; overflow-x: auto; padding: 6px 11px; }
+.desktop-ribbon:empty { display: none; }
+.ribbon-group { display: flex; flex-direction: column; justify-content: space-between; align-items: center; gap: 3px; padding: 0 13px; border-right: 1px solid var(--desktop-outline); white-space: nowrap; }
+.ribbon-group > span { color: var(--muted); font-size: 10px; line-height: 13px; }
+.ribbon-controls { flex: 1; display: flex; align-items: center; gap: 7px; }
+.ribbon-controls :is(select, input) { background: var(--bg); }
+.ribbon-controls select { min-height: 28px; padding: 3px 6px; font-size: 12px; }
+.ribbon-controls label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; }
+.ribbon-controls input[type="range"] { padding: 0; width: clamp(52px, 7vw, 94px); accent-color: var(--accent); }
+.ribbon-controls label > output { min-width: 23px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ribbon-stepper { display: flex; align-items: center; gap: 4px; border: 1px solid var(--desktop-outline); border-radius: 4px; background: var(--bg); font-variant-numeric: tabular-nums; }
+.ribbon-stepper button { width: 25px; height: 26px; font-size: 16px; }
+.ribbon-stepper output { min-width: 44px; text-align: center; font-size: 12px; }
+.ribbon-action { display: inline-flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px 8px; border-radius: 4px; font-size: 11px; }
+.ribbon-action svg { color: var(--accent); }
+.ribbon-action[aria-expanded="true"] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+
+.app[data-platform="desktop"] .settings-panel { top: 124px; }
+.app[data-platform="desktop"] .app-status { min-height: 28px; background: var(--desktop-ui); font-size: 11px; }
+.app[data-platform="desktop"] .app-status > span:first-child { font-size: inherit; letter-spacing: 0; }
+.app[data-platform="desktop"] .shelf-intro { display: none; }
+.app[data-platform="desktop"] .shelf-heading { margin-top: 0; }
+.app[data-platform="desktop"] .online-reader-heading,
+.app[data-platform="desktop"]:not([data-ribbon="navigation"]) :is(.reader-toolbar, .contents-panel, .search-results, .online-reader-tools, .online-cache-controls, .online-toc, .source-switch-panel) { display: none; }
+.app[data-platform="desktop"] :is(.reader-toolbar, .online-reader-tools, .online-cache-controls, .page-controls) { background: var(--desktop-ui); }
+.app[data-platform="desktop"] .reader-toolbar { min-height: 55px; }
+.app[data-platform="desktop"] :is(.reading-stage, .online-reading-stage, .pdf-surface, .desktop-blank-stage) { background: var(--desktop-workspace); }
+.app[data-platform="desktop"] :is(.txt-surface, .online-reading-surface, .desktop-blank-stage) { padding: var(--desktop-inset); }
+.desktop-blank-stage { flex: 1; min-height: 0; overflow: auto; }
+.app[data-platform="desktop"] :is(.txt-content, .online-chapter-content, .desktop-blank-sheet) {
+  width: min(100%, var(--desktop-page-width));
+  min-height: max(100%, min(1100px, calc(var(--desktop-page-width) * 1.414)));
+  margin-inline: auto;
+  background: var(--bg);
+  border: 1px solid var(--desktop-outline);
+  box-shadow: var(--desktop-paper-shadow);
+  padding: clamp(30px, 5.6vw, 78px) clamp(30px, 6vw, 86px);
+}
+.app[data-platform="desktop"] .epub-surface {
+  margin: var(--desktop-inset) auto;
+  width: calc(100% - var(--desktop-inset) * 2);
+  height: calc(100% - var(--desktop-inset) * 2);
+  max-width: var(--desktop-page-width);
+  background: var(--bg);
+  border: 1px solid var(--desktop-outline);
+  box-shadow: var(--desktop-paper-shadow);
+}
+.app[data-platform="desktop"] .page-controls { min-height: 31px; }
+.app[data-platform="desktop"] .reader-view .page-controls > span { visibility: hidden; }
+.app[data-platform="desktop"] .status-dot { background: var(--accent); }

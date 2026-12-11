@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { BookRecord, OpenBook, Progress, ReaderSettings, TextEncoding, TocItem } from '../../shared/model';
 import { createReader } from '../readers/createReader';
 import type { ReaderAdapter, SearchHit } from '../readers/types';
+import { isDesktop } from '../bridge';
 import { Contents } from './Contents';
 import { Icon } from './Icon';
 
@@ -19,7 +20,7 @@ export function ReaderView(props: Props) {
   const latest = useRef(props);
   latest.current = props;
   const [toc, setToc] = useState<TocItem[]>([]);
-  const [tocVisible, setTocVisible] = useState(true);
+  const [tocVisible, setTocVisible] = useState(!isDesktop);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState('');
@@ -49,10 +50,16 @@ export function ReaderView(props: Props) {
 
   useEffect(() => { engine.current?.update(settings); }, [settings]);
   useEffect(() => {
-    // IDE 切换主题只会修改 Webview body 属性，EPUB iframe 需显式同步颜色。
-    const observer = new MutationObserver(() => {
+    // EPUB iframe 需显式同步宿主颜色，桌面端跟随系统，扩展端跟随 IDE。
+    const sync = () => {
       if (latest.current.settings.theme === 'ide') engine.current?.update(latest.current.settings);
-    });
+    };
+    if (isDesktop) {
+      const colorScheme = window.matchMedia('(prefers-color-scheme: dark)');
+      colorScheme.addEventListener('change', sync);
+      return () => colorScheme.removeEventListener('change', sync);
+    }
+    const observer = new MutationObserver(sync);
     observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-vscode-theme-id', 'data-vscode-theme-kind'] });
     return () => observer.disconnect();
   }, []);

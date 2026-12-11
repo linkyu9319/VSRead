@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import type { ReaderSettings } from '../../shared/model';
 import type { BookSource, BuiltinSourceSummary, CacheAllJob, OnlineBookRecord, OnlineChapterContent, OnlineSearchResult } from '../../shared/online';
 import { formatPercentage } from '../../shared/format';
-import { request } from '../bridge';
+import { isDesktop, request } from '../bridge';
 import { OnlineProgressWriter, type ChapterPosition } from '../onlineProgress';
 import { registerProgressFlusher } from '../readingProgress';
 import { Icon } from './Icon';
@@ -29,7 +29,7 @@ export function OnlineReader(props: Props) {
   const [task, setTask] = useState('');
   const [message, setMessage] = useState('');
   const [saveState, setSaveState] = useState('进度自动保存');
-  const [tocVisible, setTocVisible] = useState(true);
+  const [tocVisible, setTocVisible] = useState(!isDesktop);
   const [filter, setFilter] = useState('');
   const [cacheCount, setCacheCount] = useState(5);
   const [cacheAllBusy, setCacheAllBusy] = useState(true);

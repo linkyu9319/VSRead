@@ -2,7 +2,7 @@ import type { BookFormat, ReaderSettings } from '../../shared/model';
 import { useEffect } from 'react';
 import { Icon } from './Icon';
 
-export function Settings({ value, format, onChange, onClose }: { value: ReaderSettings; format?: BookFormat; onChange(value: ReaderSettings): void; onClose(): void }) {
+export function Settings({ value, format, desktop, onChange, onClose }: { value: ReaderSettings; format?: BookFormat; desktop?: boolean; onChange(value: ReaderSettings): void; onClose(): void }) {
   const update = (patch: Partial<ReaderSettings>) => onChange({ ...value, ...patch });
   useEffect(() => {
     const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } };
@@ -12,7 +12,7 @@ export function Settings({ value, format, onChange, onClose }: { value: ReaderSe
   return <section className="settings-panel" id="reading-settings" role="dialog" aria-label="阅读偏好">
     <div className="panel-heading">阅读偏好<button className="icon-button" onClick={onClose} aria-label="关闭阅读偏好"><Icon name="close" size={15} /></button></div>
     <label>外观<select aria-label="阅读主题" value={value.theme} onChange={event => update({ theme: event.target.value as ReaderSettings['theme'] })}>
-      <option value="ide">跟随 IDE</option><option value="light">纸间 · 浅色</option><option value="dark">夜读 · 深色</option><option value="custom">自定义颜色</option>
+      <option value="ide">{desktop ? '跟随系统' : '跟随 IDE'}</option><option value="light">纸间 · 浅色</option><option value="dark">夜读 · 深色</option><option value="custom">自定义颜色</option>
     </select></label>
     {value.theme === 'custom' && <div className="custom-colors">
       <label>背景颜色<span className="color-value"><code>{value.backgroundColor}</code><input aria-label="背景颜色" type="color" value={value.backgroundColor} onChange={event => update({ backgroundColor: event.target.value })} /></span></label>

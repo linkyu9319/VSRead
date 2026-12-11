@@ -3,7 +3,7 @@
   "displayName": "VSRead · 青菜阅读",
   "icon": "media/icon.png",
   "description": "支持本地 EPUB、TXT、PDF 与在线书源，自动保存进度，让故事住进 IDE。",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "publisher": "vsread-local",
   "private": true,
   "repository": {
@@ -108,6 +108,10 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "desktop": "npm run desktop:build && electron dist/desktop",
+    "desktop:build": "node scripts/build.mjs --desktop",
+    "desktop:package": "npm run desktop:build && node scripts/package-desktop.mjs",
+    "desktop:test": "npm run desktop:build && node --import tsx test/desktop.mjs",
     "watch": "node scripts/build.mjs --watch",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
@@ -136,6 +140,8 @@
     "@types/vscode": "1.85.0",
     "@vscode/test-electron": "^2.5.2",
     "@vscode/vsce": "^3.6.0",
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0",
     "esbuild": "^0.27.0",
     "tsx": "^4.20.0",
     "typescript": "^5.9.0",

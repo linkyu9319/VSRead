@@ -16,6 +16,8 @@ const paths = {
   swap: 'M7 7h11m0 0-3-3m3 3-3 3M17 17H6m0 0 3 3m-3-3 3-3',
   download: 'M12 4v12m0 0-4-4m4 4 4-4M4 19h16',
   filter: 'M4 6h16M7 12h10M10 18h4',
+  folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
+  file: 'M6 3h8l4 4v14H6Zm8 0v5h4M9 13h6m-6 4h6',
 };
 export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;

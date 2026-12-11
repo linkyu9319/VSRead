@@ -1,12 +1,12 @@
 import JSZip from 'jszip';
 import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export async function createFixtures() {
-  const directory = fileURLToPath(new URL('../.test-data/fixtures/', import.meta.url));
+export async function createFixtures(directory = fileURLToPath(new URL('../.test-data/fixtures/', import.meta.url))) {
   await mkdir(directory, { recursive: true });
   const text = '第一章 星海\n' + '夜色落在编辑器的边缘，故事才刚刚开始。\n'.repeat(100) + '\n第二章 远航\n' + '我们驶向下一片星海。\n'.repeat(100);
-  await writeFile(directory + 'demo.txt', text);
+  await writeFile(path.join(directory, 'demo.txt'), text);
   const zip = new JSZip();
   zip.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
   zip.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
@@ -17,7 +17,7 @@ export async function createFixtures() {
   for (const [filename, title] of [['one', '第一章 星海'], ['two', '第二章 远航']]) {
     zip.file(`OPS/${filename}.xhtml`, `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${title}</title><link rel="stylesheet" href="style.css"/><script>window.parent.__epubScriptRan=true;</script></head><body><h1>${title}</h1><img class="art" src="cover.png" alt="星海插图" onerror="window.parent.__epubScriptRan=true"/>${'<p>故事在代码之间悄悄展开。星光照亮了下一行，也照亮了下一页。</p>'.repeat(100)}</body></html>`);
   }
-  await writeFile(directory + 'demo.epub', await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+  await writeFile(path.join(directory, 'demo.epub'), await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R /Outlines 10 0 R >>',
     '<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>',
@@ -43,10 +43,10 @@ export async function createFixtures() {
     pdf += `xref\n0 ${items.length + 1}\n0000000000 65535 f \n` + offsets.slice(1).map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
     return pdf + `trailer\n<< /Size ${items.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
   };
-  await writeFile(directory + 'demo.pdf', serializePdf(objects));
+  await writeFile(path.join(directory, 'demo.pdf'), serializePdf(objects));
   // 未引用的大对象放在 xref 前，验证首屏只需文件头和文件尾，不必传完整文件。
   const padding = 'x'.repeat(4 * 1024 * 1024);
-  await writeFile(directory + 'large.pdf', serializePdf([...objects, `<< /Length ${padding.length} >>\nstream\n${padding}\nendstream`]));
+  await writeFile(path.join(directory, 'large.pdf'), serializePdf([...objects, `<< /Length ${padding.length} >>\nstream\n${padding}\nendstream`]));
   return directory;
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) await createFixtures();
