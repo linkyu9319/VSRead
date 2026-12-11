@@ -18,6 +18,11 @@ const paths = {
   filter: 'M4 6h16M7 12h10M10 18h4',
   folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z',
   file: 'M6 3h8l4 4v14H6Zm8 0v5h4M9 13h6m-6 4h6',
+  lineHeight: 'M6 4v16M3 7l3-3 3 3m-6 10 3 3 3-3m3-11h9m-9 6h9m-9 6h9',
+  paragraphGap: 'M4 5h16M4 8h11M4 16h16M4 19h11m3-8h3m-3 2h3',
+  margin: 'M8 4H4v16h4m8-16h4v16h-4M7 12h10m-8-2-2 2 2 2m6-4 2 2-2 2',
+  pages: 'M3 4h7v16H3zm11 0h7v16h-7zM5 8h3m-3 4h3m8-4h3m-3 4h3',
+  contrast: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18m3-14h2m-2 5h3m-3 5h2',
 };
 export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;

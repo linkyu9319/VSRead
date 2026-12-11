@@ -34,6 +34,9 @@ export interface OnlineBookRecord {
   newChapters?: number;
   lastCheckedAt?: string;
 }
+export interface OnlineProgressLocation {
+  sourceId: string; url: string; chapterId: string; scroll: number; updatedAt: string;
+}
 export interface ReplaceRule {
   id: string; name: string; pattern: string; replacement: string;
   isRegex: boolean; enabled: boolean; scope?: string;

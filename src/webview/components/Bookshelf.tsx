@@ -13,9 +13,10 @@ type ShelfItem =
   | { kind: 'local'; book: BookRecord; updatedAt: string; addedAt: string; progress: number; pinned: boolean; newChapters: number }
   | { kind: 'online'; book: OnlineBookRecord; updatedAt: string; addedAt: string; progress: number; pinned: boolean; newChapters: number };
 
-export function Bookshelf({ books, onOpen, onOpenOnline, onShowSources, onImport, onPin, onRemove, onError, busy }: {
+export function Bookshelf({ books, onOpen, onOpenOnline, onShowSources, onImport, onPin, onRemove, onError, busy, onSyncFromIde, syncingIde, syncNotice, refreshVersion }: {
   books: BookRecord[]; onOpen(id: string): void; onOpenOnline(id: string): void; onShowSources(): void;
   onImport(): void; onPin(id: string, pinned: boolean): void; onRemove(id: string): void; onError(error: unknown): void; busy: boolean;
+  onSyncFromIde?(): void; syncingIde?: boolean; syncNotice?: string; refreshVersion?: number;
 }) {
   const [onlineBooks, setOnlineBooks] = useState<OnlineBookRecord[]>([]);
   const [sources, setSources] = useState<BookSource[]>([]);
@@ -30,17 +31,18 @@ export function Bookshelf({ books, onOpen, onOpenOnline, onShowSources, onImport
   const pendingRef = useRef(false);
   useEffect(() => {
     active.current = true;
+    let current = true;
     // 返回书架时重新读取本地索引，在线阅读刚保存的位置与缓存立即可见。
     void Promise.allSettled([request('online.list', undefined), request('sources.list', undefined)]).then(([bookResult, sourceResult]) => {
-      if (!active.current) return;
+      if (!current) return;
       if (bookResult.status === 'fulfilled') setOnlineBooks(bookResult.value);
       else onError(bookResult.reason);
       if (sourceResult.status === 'fulfilled') setSources(sourceResult.value);
       else onError(sourceResult.reason);
       setLoadingOnline(false);
     });
-    return () => { active.current = false; };
-  }, [onError]);
+    return () => { active.current = false; current = false; };
+  }, [onError, refreshVersion]);
   const removeOnline = async (id: string) => {
     if (pendingRef.current) return;
     pendingRef.current = true; setPending(id);
@@ -122,11 +124,14 @@ export function Bookshelf({ books, onOpen, onOpenOnline, onShowSources, onImport
     <div className="shelf-heading">
       <div><h2>我的书架 <span>{allItems.length.toString().padStart(2, '0')}</span></h2><p className="shelf-summary">本地 {books.length} 本 · 在线 {onlineBooks.length} 本</p></div>
       <div className="shelf-actions">
+        {onSyncFromIde && <button className="text-button" disabled={busy} onClick={onSyncFromIde}><Icon name="update" size={15} />从 IDE 同步书架</button>}
         {onlineBooks.length > 0 && <button className="text-button" onClick={() => void checkOnlineUpdates()} disabled={checkingUpdates || busy} aria-label="检查在线书籍更新"><Icon name="update" size={15} />{checkingUpdates ? '检查中…' : '检查更新'}</button>}
         <button className="text-button" onClick={onShowSources}><Icon name="search" size={16} />搜索在线书籍</button>
-        <button className="primary" onClick={onImport} disabled={busy}><Icon name="plus" size={16} />{busy ? '导入中…' : '导入书籍'}</button>
+        <button className="primary" onClick={onImport} disabled={busy}><Icon name="plus" size={16} />{busy && !syncingIde ? '导入中…' : '导入书籍'}</button>
       </div>
     </div>
+    {syncingIde && <p className="shelf-loading" role="status">正在同步 IDE 书架…</p>}
+    {syncNotice && <p className="online-message shelf-notice" role="status">{syncNotice}</p>}
     {updateNotice && <p className="online-message shelf-notice" role="status"><span>{updateNotice}</span><button className="icon-button" aria-label="关闭更新提示" onClick={() => setUpdateNotice('')}><Icon name="close" size={14} /></button></p>}
     {allItems.length > 0 && <div className="shelf-controls" role="region" aria-label="书架筛选与排序">
       <div className="shelf-search"><Icon name="search" size={14} /><input aria-label="筛选书架" placeholder="搜索书名或作者…" value={query} onChange={event => setQuery(event.target.value)} /></div>

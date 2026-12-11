@@ -4,8 +4,9 @@ import type { LibraryStore } from './store';
 import type { OnlineLibrary } from './online/library';
 import { AggregateSearchManager } from './online/aggregateSearch';
 import { diagnosticError, type DiagnosticLog } from './diagnostics';
+import { windowsReadingProgressSync, type ReadingProgressSync } from './progressSync';
 import { isRecord, normalizeSettings, validateProgress } from '../shared/validation';
-import type { OpenBook, Requests, RpcRequest, RpcResponse, TextEncoding } from '../shared/model';
+import type { IdeShelfSyncResult, OpenBook, Requests, RpcRequest, RpcResponse, TextEncoding } from '../shared/model';
 import type { OnlineSearchResult, UpdateInstallResult, UpdateStatus } from '../shared/online';
 
 export interface ReaderPlatform {
@@ -13,6 +14,7 @@ export interface ReaderPlatform {
   setFocus(enabled: boolean): void;
   openLogs(): Promise<void>;
   importBooks(): Promise<string | undefined>;
+  syncFromIde?(onlyWhenEmpty: boolean): Promise<IdeShelfSyncResult>;
   confirmRemove(title: string): Promise<boolean>;
   selectExportFile(fileName: string): Promise<string | undefined>;
   updates: {
@@ -24,9 +26,9 @@ export interface ReaderPlatform {
   };
 }
 
-const localMethods = new Set(['init', 'import', 'open', 'text', 'text.search', 'binary', 'progress', 'settings', 'metadata', 'encoding', 'pin', 'remove']);
+const localMethods = new Set(['init', 'import', 'shelf.syncFromIde', 'open', 'text', 'text.search', 'binary', 'progress', 'settings', 'metadata', 'encoding', 'pin', 'remove']);
 
-export function createReaderSession({ libraryStore, library, online, log, platform, localError, onlineError }: {
+export function createReaderSession({ libraryStore, library, online, log, platform, localError, onlineError, sync = windowsReadingProgressSync(log.write) }: {
   libraryStore: LibraryStore;
   library: BookLibrary;
   online: OnlineLibrary;
@@ -34,13 +36,25 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
   platform: ReaderPlatform;
   localError?: string;
   onlineError?: string;
+  sync?: ReadingProgressSync;
 }) {
   const { updates } = platform;
   const searches = new AggregateSearchManager(online);
   let singleSearch: AbortController | undefined;
 
-  const openBook = async (id: unknown): Promise<OpenBook> => {
+  const librarySnapshot = async () => {
+    const data = libraryStore.data;
+    const books = sync ? await Promise.all(data.books.map(async book => ({ ...book, progress: await sync.local({ ...book }) }))) : data.books;
+    return { ...data, books };
+  };
+
+  const openBook = async (id: unknown, restoreSharedProgress = true): Promise<OpenBook> => {
     const book = library.book(id);
+    if (sync && restoreSharedProgress) {
+      const { progress } = book;
+      const shared = await sync.local({ ...book });
+      if (book.progress === progress) book.progress = shared;
+    }
     libraryStore.data.lastBookId = book.id;
     await libraryStore.save();
     return { book, ...(book.format === 'txt' ? { textIndex: await library.textIndex(book) } : {}) };
@@ -63,7 +77,11 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
         if (onlineError && (request.method.startsWith('sources.') || request.method.startsWith('online.') || request.method.startsWith('replaceRules.'))) throw new Error(onlineError);
         let result: unknown;
         switch (request.method) {
-          case 'init': result = { ...libraryStore.data, ...platform.initialView() }; break;
+          case 'init': {
+            const initialView = platform.initialView();
+            result = { ...await librarySnapshot(), ...initialView };
+            break;
+          }
           case 'focus': {
             if (typeof args.enabled !== 'boolean') throw new Error('专注模式参数无效');
             platform.setFocus(args.enabled);
@@ -71,6 +89,13 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
           }
           case 'diagnostics.open': await platform.openLogs(); break;
           case 'import': { const importedBookId = await platform.importBooks(); result = { ...libraryStore.data, ...(importedBookId ? { importedBookId } : {}) }; break; }
+          case 'shelf.syncFromIde': {
+            if (!platform.syncFromIde) throw new Error('请在桌面版同步 IDE 书架');
+            if (onlineError) throw new Error(onlineError);
+            const report = await platform.syncFromIde(args.onlyWhenEmpty === true);
+            result = { report, library: await librarySnapshot() };
+            break;
+          }
           case 'open': result = await openBook(args.id); break;
           case 'text': result = await library.text(library.book(args.id), args.part); break;
           case 'text.search': result = await library.searchText(library.book(args.id), args.query); break;
@@ -78,7 +103,9 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
           case 'progress': {
             const book = library.book(args.id);
             book.progress = validateProgress(args.progress, book.format);
+            const snapshot = { ...book };
             await libraryStore.save();
+            await sync?.local(snapshot);
             break;
           }
           case 'settings': libraryStore.data.settings = normalizeSettings(request.args); await libraryStore.save(); break;
@@ -96,7 +123,7 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
             await library.prepareText(book, args.encoding as TextEncoding);
             book.progress = undefined;
             await libraryStore.save();
-            result = await openBook(book.id);
+            result = await openBook(book.id, false);
             break;
           }
           case 'pin': {
@@ -125,7 +152,11 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
           case 'sources.import': result = await online.importSources({ json: optionalString(args.json), url: optionalString(args.url) }); break;
           case 'sources.toggle': result = await online.toggleSource(requiredString(args.id), args.enabled === true); break;
           case 'sources.remove': result = await online.removeSource(requiredString(args.id)); break;
-          case 'online.list': result = online.listBooks(); break;
+          case 'online.list': {
+            const books = online.listBooks();
+            result = sync ? await Promise.all(books.map(book => sync.online(book))) : books;
+            break;
+          }
           case 'online.search': {
             searches.cancelAll(); singleSearch?.abort();
             const controller = singleSearch = new AbortController();
@@ -147,9 +178,17 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
             result = await online.add(args.result as unknown as OnlineSearchResult);
             break;
           }
-          case 'online.open': result = await online.open(requiredString(args.id), args.refresh === true); break;
+          case 'online.open': {
+            const book = await online.open(requiredString(args.id), args.refresh === true);
+            result = sync ? await sync.online(book) : book;
+            break;
+          }
           case 'online.chapter': result = await online.chapter(requiredString(args.id), args.chapter as number, args.refresh === true); break;
-          case 'online.progress': await online.saveProgress(requiredString(args.id), args.chapter as number, args.scroll as number); break;
+          case 'online.progress': {
+            const position = await online.saveProgress(requiredString(args.id), args.chapter as number, args.scroll as number);
+            await sync?.saveOnline(position);
+            break;
+          }
           case 'online.pin': result = await online.pinBook(requiredString(args.id), args.pinned === true); break;
           case 'online.switchSource': {
             if (!isRecord(args.result)) throw new Error('目标书源信息无效');

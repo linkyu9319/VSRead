@@ -1,4 +1,5 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, session, shell, type IpcMainEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, type IpcMainEvent } from 'electron';
+import { access, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { BookLibrary } from '../extension/library';
 import { LibraryStore } from '../extension/store';
@@ -6,13 +7,19 @@ import { OnlineLibrary } from '../extension/online/library';
 import { disposeReplaceRuleWorker } from '../extension/online/replaceRules';
 import { DiagnosticLog, diagnosticError } from '../extension/diagnostics';
 import { createReaderSession, errorMessage } from '../extension/readerHost';
+import { windowsReadingProgressSync } from '../extension/progressSync';
 import { DESKTOP_PREPARE_CLOSE, DESKTOP_READY_TO_CLOSE, DESKTOP_REPLY, DESKTOP_REQUEST } from '../shared/desktop';
-import { DEFAULT_SETTINGS } from '../shared/model';
+import { DEFAULT_SETTINGS, type IdeShelfSyncResult } from '../shared/model';
 import { READER_URL, registerReaderResources } from './resources';
 import { desktopUpdates } from './updates';
+import { emptyIdeShelfSync, syncIdeShelf } from './ideShelf';
 
 const appTitle = 'VSRead · 青菜阅读';
 const windowTitle = '文档预览';
+const usesCaptionOverlay = process.platform === 'win32';
+const captionOverlay = () => nativeTheme.shouldUseDarkColors
+  ? { height: 36, color: '#202733', symbolColor: '#dce5f1' }
+  : { height: 36, color: '#edf1f6', symbolColor: '#344357' };
 app.setName('VSRead Desktop');
 app.setAppUserModelId('VSRead.Desktop');
 const userDataDir = app.commandLine.getSwitchValue('user-data-dir');
@@ -44,12 +51,18 @@ async function start(): Promise<void> {
 
   const window = new BrowserWindow({
     title: windowTitle, width: 1240, height: 860, minWidth: 720, minHeight: 520,
-    show: false, backgroundColor: '#e1e6ed', icon: path.join(__dirname, 'icon.png'),
+    show: false, backgroundColor: '#e4e8ef', icon: path.join(__dirname, 'icon.png'),
+    ...(usesCaptionOverlay ? { titleBarStyle: 'hidden', titleBarOverlay: captionOverlay() } as const : {}),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       sandbox: true, contextIsolation: true, nodeIntegration: false,
     },
   });
+  if (usesCaptionOverlay) {
+    const updateCaption = () => window.setTitleBarOverlay(captionOverlay());
+    nativeTheme.on('updated', updateCaption);
+    window.on('closed', () => nativeTheme.removeListener('updated', updateCaption));
+  }
   window.once('ready-to-show', () => window.show());
   window.on('page-title-updated', event => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -64,8 +77,11 @@ async function start(): Promise<void> {
   });
 
   let importing = false;
+  let shelfSyncInFlight: Promise<IdeShelfSyncResult> | undefined;
+  const progressSync = windowsReadingProgressSync(log.write);
+  const importMarker = path.join(directory, 'ide-shelf-imported');
   const reader = createReaderSession({
-    libraryStore, library, online, log,
+    libraryStore, library, online, log, sync: progressSync,
     localError: loadError(localLoad, '本地书库', 'library.load_failed'),
     onlineError: loadError(onlineLoad, '在线书库', 'online.load_failed'),
     platform: {
@@ -98,6 +114,23 @@ async function start(): Promise<void> {
           if (failures.length) void dialog.showMessageBox(window, { type: 'error', message: '部分书籍导入失败', detail: failures.join('\n') });
           return importedBookId;
         } finally { importing = false; }
+      },
+      async syncFromIde(onlyWhenEmpty) {
+        if (onlyWhenEmpty && (libraryStore.data.books.length || online.listBooks().length)) return emptyIdeShelfSync();
+        if (shelfSyncInFlight) return shelfSyncInFlight;
+        if (importing) throw new Error('正在导入，请稍候');
+        importing = true;
+        shelfSyncInFlight = (async () => {
+          if (onlyWhenEmpty && await access(importMarker).then(() => true, () => false)) return emptyIdeShelfSync();
+          const result = await syncIdeShelf(process.env.APPDATA || app.getPath('appData'), library, online, progressSync, log.write);
+          // 首次引导只执行一次，手动删除的书籍不会在下次启动时又被自动加入。
+          if (result.local || result.online) {
+            await writeFile(importMarker, '').catch(error => log.write('warn', 'shelf.ide_marker_failed', diagnosticError(error)));
+          }
+          return result;
+        })();
+        try { return await shelfSyncInFlight; }
+        finally { shelfSyncInFlight = undefined; importing = false; }
       },
       async confirmRemove(title) {
         const answer = await dialog.showMessageBox(window, {
@@ -143,6 +176,7 @@ async function start(): Promise<void> {
     reader.stop();
     online.cancelAllCacheJobs();
     disposeReplaceRuleWorker();
+    await shelfSyncInFlight?.catch(() => undefined);
     await Promise.allSettled([libraryStore.flush(), online.flush(), log.flush()]);
   };
   app.on('before-quit', event => {

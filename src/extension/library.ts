@@ -4,6 +4,7 @@ import { copyFile, mkdir, open, readFile, rename, rm, stat } from 'node:fs/promi
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { BinaryChunk, BookFormat, BookRecord, TextEncoding, TextIndex, TextChunk, TextSearchHit } from '../shared/model';
+import { validateProgress } from '../shared/validation';
 import { LibraryStore } from './store';
 
 const ENCODINGS = new Set(['auto', 'utf-8', 'gb18030', 'utf-16le', 'utf-16be']);
@@ -25,7 +26,7 @@ export class BookLibrary {
     return path.join(this.directory(book), `text-${book.encoding}`);
   }
 
-  async importFile(source: string): Promise<BookRecord> {
+  async importFile(source: string, original?: BookRecord): Promise<BookRecord> {
     const format = path.extname(source).slice(1).toLowerCase() as BookFormat;
     if (!['txt', 'epub', 'pdf'].includes(format)) throw new Error('仅支持 TXT、EPUB 和 PDF');
     const info = await stat(source);
@@ -35,14 +36,32 @@ export class BookLibrary {
     const hash = createHash('sha256').update(format);
     for await (const chunk of createReadStream(source)) hash.update(chunk);
     const id = hash.digest('hex');
+    if (original && original.id !== id) throw new Error('IDE 书籍内容与索引不匹配');
     const existing = this.store.data.books.find(book => book.id === id);
     if (existing) return existing;
     const book: BookRecord = { id, format, title: path.basename(source, path.extname(source)), importedAt: new Date().toISOString(), size: info.size };
+    if (original) {
+      book.title = original.title.trim().slice(0, 300) || book.title;
+      if (typeof original.author === 'string') book.author = original.author.slice(0, 300);
+      if (typeof original.cover === 'string' && original.cover.length < 2_000_000 && /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(original.cover)) book.cover = original.cover;
+      book.pinned = original.pinned === true || undefined;
+    }
     const directory = this.directory(book);
     await mkdir(directory, { recursive: true });
     try {
       await copyFile(source, this.source(book));
-      if (format === 'txt') await this.prepareText(book, 'auto');
+      if (format === 'txt') {
+        const encoding = original?.encoding;
+        await this.prepareText(book, encoding && ENCODINGS.has(encoding) ? encoding as TextEncoding : 'auto');
+      }
+      if (original?.progress && (format !== 'txt' || original.encoding === book.encoding)) {
+        try {
+          const saved = original.progress;
+          if (typeof saved.updatedAt === 'string' && Number.isFinite(Date.parse(saved.updatedAt))) {
+            book.progress = { ...validateProgress(saved, format), updatedAt: saved.updatedAt };
+          }
+        } catch { /* 损坏的旧进度不阻止文件导入。 */ }
+      }
       this.store.data.books.push(book);
       try { await this.store.save(); }
       catch (error) { this.store.data.books = this.store.data.books.filter(item => item.id !== id); throw error; }

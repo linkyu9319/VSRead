@@ -10,8 +10,8 @@ export class LibraryStore {
     this.data = { version: 1, books: [], settings: { ...defaults } };
   }
 
-  async load(): Promise<void> {
-    await mkdir(path.join(this.root, 'books'), { recursive: true });
+  async load({ readOnly = false } = {}): Promise<void> {
+    if (!readOnly) await mkdir(path.join(this.root, 'books'), { recursive: true });
     let damaged = false;
     for (const filename of ['library.json', 'library.backup.json']) {
       try {
@@ -20,7 +20,7 @@ export class LibraryStore {
         if (!data.books.every(book => isRecord(book) && typeof book.id === 'string' && /^[a-f0-9]{64}$/.test(book.id) && ['txt', 'epub', 'pdf'].includes(String(book.format)) && typeof book.title === 'string')) throw new Error('书库记录无效');
         this.data = { ...(data as unknown as Library), settings: normalizeSettings(data.settings) };
         // 从备份恢复后，先修复主文件，后续写入不会把损坏的主文件当成备份。
-        if (filename.includes('backup')) await writeFile(path.join(this.root, 'library.json'), JSON.stringify(this.data), 'utf8');
+        if (!readOnly && filename.includes('backup')) await writeFile(path.join(this.root, 'library.json'), JSON.stringify(this.data), 'utf8');
         return;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') damaged = true;

@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import type { BatchUpdateSummary, BookSource, BuiltinSourceSummary, CacheAllJob, OnlineBookRecord, OnlineChapter, OnlineChapterContent, OnlineSearchResult, ReplaceRule, SourceImportResult } from '../../shared/online';
+import type { BatchUpdateSummary, BookSource, BuiltinSourceSummary, CacheAllJob, OnlineBookRecord, OnlineChapter, OnlineChapterContent, OnlineProgressLocation, OnlineSearchResult, ReplaceRule, SourceImportResult } from '../../shared/online';
 import { boundedNumber, isRecord } from '../../shared/validation';
 import { requestText, type TextFetcher, type TextResponse } from './network';
 import { normalizeSource, resolveSourceUrl, stableId } from './rules';
@@ -43,8 +43,8 @@ export class OnlineLibrary {
     this.cacheAllDelayMs = Math.max(0, Math.min(2000, options.cacheAllDelayMs ?? 200));
   }
 
-  async load(): Promise<void> {
-    await mkdir(path.join(this.root, 'cache'), { recursive: true });
+  async load({ readOnly = false } = {}): Promise<void> {
+    if (!readOnly) await mkdir(path.join(this.root, 'cache'), { recursive: true });
     let damaged = false;
     for (const name of ['online.json', 'online.backup.json']) {
       try {
@@ -54,7 +54,7 @@ export class OnlineLibrary {
         const books = data.books.map(item => this.validateBook(item));
         const replaceRules = normalizeReplaceRules(data.replaceRules);
         this.state = { version: 1, sources, books, replaceRules };
-        if (name.includes('backup')) await writeFile(path.join(this.root, 'online.json'), JSON.stringify(this.state), 'utf8');
+        if (!readOnly && name.includes('backup')) await writeFile(path.join(this.root, 'online.json'), JSON.stringify(this.state), 'utf8');
         return;
       } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') damaged = true; }
     }
@@ -101,6 +101,51 @@ export class OnlineLibrary {
     });
   }
   listBooks(): OnlineBookRecord[] { return this.state.books.map(book => this.publicBook(book)); }
+  /** 从只读快照恢复目录与原始缓存，书源请求留给正常阅读入口。 */
+  async importShelf(source: OnlineLibrary): Promise<{ online: number; cached: number; failures: number }> {
+    const result = { online: 0, cached: 0, failures: 0 };
+    for (const incoming of source.state.books) {
+      const matches = (book: StoredBook) => book.id === incoming.id || (book.sourceId === incoming.sourceId && book.url === incoming.url);
+      const id = this.state.books.find(matches)?.id ?? incoming.id;
+      try {
+        await this.withBookExclusive(id, async () => {
+          const book = this.state.books.find(matches) ?? await this.commitState(() => {
+            const existing = this.state.books.find(matches);
+            if (existing) return { nextState: this.state, apply: () => existing };
+            if (this.state.books.length >= 200) throw new Error('在线书架最多保存 200 本书');
+            const originalSource = source.state.sources.find(item => item.id === incoming.sourceId);
+            const sources = originalSource && !this.state.sources.some(item => item.id === originalSource.id)
+              ? [...this.state.sources, clone(originalSource)] : this.state.sources;
+            if (sources.length > 200) throw new Error('最多保存 200 个书源');
+            const book: StoredBook = { ...clone(incoming), cacheSizes: {}, cachedChapters: [] };
+            const books = [...this.state.books, book];
+            return { nextState: { ...this.state, books, sources }, apply: () => {
+              this.state.books = books;
+              this.state.sources = sources;
+              result.online++;
+              return book;
+            } };
+          });
+          if (book.sourceId !== incoming.sourceId || book.url !== incoming.url) return;
+          const oldChapters = new Map(incoming.chapters.map(chapter => [chapter.id, chapter]));
+          for (const chapter of book.chapters) {
+            const original = oldChapters.get(chapter.id);
+            if (!original || incoming.cacheSizes[chapter.id] === undefined || book.cacheSizes[chapter.id] !== undefined) continue;
+            try {
+              const filename = source.cacheFile(incoming, original);
+              const bytes = (await stat(filename)).size;
+              if (bytes < 1 || bytes > 100 * 1024 * 1024) throw new Error('IDE 缓存大小无效');
+              const text = await readFile(filename, 'utf8');
+              if (!text.trim()) throw new Error('IDE 缓存为空');
+              await this.storeCachedText(book, chapter, text);
+              result.cached++;
+            } catch { result.failures++; }
+          }
+        });
+      } catch { result.failures++; }
+    }
+    return result;
+  }
   listReplaceRules(): ReplaceRule[] { return clone(this.state.replaceRules ?? []); }
   async saveReplaceRule(input: unknown): Promise<ReplaceRule[]> {
     const inputId = isRecord(input) && typeof input.id === 'string' ? input.id : undefined;
@@ -426,13 +471,16 @@ export class OnlineLibrary {
       onTimeout: rule => this.log?.('warn', 'online.replace_rule_timeout', { ruleId: rule.id, ruleName: rule.name }),
     });
   }
-  async saveProgress(id: string, chapter: number, scroll: number): Promise<void> {
+  async saveProgress(id: string, chapter: number, scroll: number): Promise<OnlineProgressLocation> {
     const book = this.book(id);
     if (!Number.isSafeInteger(chapter) || !book.chapters[chapter] || typeof scroll !== 'number' || !Number.isFinite(scroll)) throw new Error('在线阅读位置无效');
     const clampedScroll = boundedNumber(scroll, 0, 1, 0);
-    await this.commitBookUpdate(book, draft => {
-      if (!draft.chapters[chapter]) throw new Error('在线阅读位置无效');
-      draft.progress = { chapter, scroll: clampedScroll, updatedAt: new Date().toISOString() };
+    return this.commitBookUpdate(book, draft => {
+      const currentChapter = draft.chapters[chapter];
+      if (!currentChapter) throw new Error('在线阅读位置无效');
+      const updatedAt = new Date().toISOString();
+      draft.progress = { chapter, scroll: clampedScroll, updatedAt };
+      return { sourceId: draft.sourceId, url: draft.url, chapterId: currentChapter.id, scroll: clampedScroll, updatedAt };
     });
   }
   async cacheChapters(id: string, from: number, count: number): Promise<{ cached: number; failed: number }> {
@@ -739,22 +787,25 @@ export class OnlineLibrary {
       this.log?.('warn', 'online.empty_content', { source: source.name, operation: 'chapter', url: diagnosticUrl(response.url) });
       throw new Error(`「${source.name}」正文为空，请检查正文规则或该章节是否需要登录/脚本`);
     }
-    // 不同书籍也共享缓存预算；把检查和提交串行化，避免并发下载同时越过体积上限。
+    await this.storeCachedText(book, chapter, text);
+    return { chapter: clone(chapter), text: await this.purifyText(book, text), cached: false };
+  }
+  private storeCachedText(book: StoredBook, chapter: OnlineChapter, text: string): Promise<void> {
+    // 不同书籍也共享缓存预算，下载与导入复用同一个检查和提交队列。
     const operation = this.cacheWrites.then(async () => {
-    const bytes = Buffer.byteLength(text, 'utf8');
-    const oldSize = book.cacheSizes[chapter.id] ?? 0;
-    const bookSize = Object.values(book.cacheSizes).reduce((sum, value) => sum + value, 0) - oldSize + bytes;
-    const total = this.state.books.reduce((sum, item) => sum + Object.values(item.cacheSizes).reduce((a, b) => a + b, 0), 0) - oldSize + bytes;
-    if (bookSize > 100 * 1024 * 1024 || total > MAX_CACHE_BYTES) throw Object.assign(new Error('离线缓存已达到体积上限，请先清理不需要的缓存后继续'), { code: 'VSREAD_CACHE_LIMIT' });
-    const filename = this.cacheFile(book, chapter);
-    await mkdir(path.dirname(filename), { recursive: true });
-    await writeFile(filename + '.tmp', text, 'utf8');
-    await rename(filename + '.tmp', filename);
-    await this.persistCacheSize(book, chapter.id, bytes);
+      const bytes = Buffer.byteLength(text, 'utf8');
+      const oldSize = book.cacheSizes[chapter.id] ?? 0;
+      const bookSize = Object.values(book.cacheSizes).reduce((sum, value) => sum + value, 0) - oldSize + bytes;
+      const total = this.state.books.reduce((sum, item) => sum + Object.values(item.cacheSizes).reduce((a, b) => a + b, 0), 0) - oldSize + bytes;
+      if (bookSize > 100 * 1024 * 1024 || total > MAX_CACHE_BYTES) throw Object.assign(new Error('离线缓存已达到体积上限，请先清理不需要的缓存后继续'), { code: 'VSREAD_CACHE_LIMIT' });
+      const filename = this.cacheFile(book, chapter);
+      await mkdir(path.dirname(filename), { recursive: true });
+      await writeFile(filename + '.tmp', text, 'utf8');
+      await rename(filename + '.tmp', filename);
+      await this.persistCacheSize(book, chapter.id, bytes);
     });
     this.cacheWrites = operation.catch(() => undefined);
-    await operation;
-    return { chapter: clone(chapter), text: await this.purifyText(book, text), cached: false };
+    return operation;
   }
   private persistCacheSize(book: StoredBook, chapterId: string, bytes: number): Promise<void> {
     return this.commitBookUpdate(book, draft => {

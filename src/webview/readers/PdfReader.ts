@@ -4,7 +4,7 @@ import type { OpenBook, ReaderSettings, ReadingPosition, TocItem } from '../../s
 import { progress, type ReaderAdapter, type ReaderEvents, type SearchHit } from './types';
 import { acquirePdf, type PdfResource } from './pdfResources';
 import type { PdfLease } from './PdfSessionCache';
-import { resetReadingScroll, scrollReadingSurface, stopReadingScroll } from './readerScroll';
+import { readScrollRatio, resetReadingScroll, scrollReadingSurface, stopReadingScroll } from './readerScroll';
 
 type TextContent = Awaited<ReturnType<PDFPageProxy['getTextContent']>>;
 
@@ -18,6 +18,7 @@ export class PdfReader implements ReaderAdapter {
   private renderTask?: RenderTask;
   private textLayer?: TextLayer;
   private pageNumber = 1;
+  private lastScroll = 0;
   private generation = 0;
   private searchGeneration = 0;
   private destroyed = false;
@@ -145,7 +146,8 @@ export class PdfReader implements ReaderAdapter {
   private display(page: RenderedPage, key: string, scroll: number): void {
     this.displayedKey = key;
     this.container.replaceChildren(page.element);
-    resetReadingScroll(this.container, Math.min(1, Math.max(0, scroll)) * Math.max(0, this.container.scrollHeight - this.container.clientHeight));
+    this.lastScroll = Math.min(1, Math.max(0, scroll));
+    resetReadingScroll(this.container, this.lastScroll * Math.max(0, this.container.scrollHeight - this.container.clientHeight));
     this.rendering = false;
     this.emit();
     this.prefetchTimer = setTimeout(() => { void this.prepareNextPage(); }, 200);
@@ -190,10 +192,11 @@ export class PdfReader implements ReaderAdapter {
     }
   }
 
-  private scrollRatio(): number { return this.container.scrollTop / Math.max(1, this.container.scrollHeight - this.container.clientHeight); }
+  private scrollRatio(): number { return readScrollRatio(this.container, this.lastScroll); }
   private emit(): void {
     if (this.destroyed || this.rendering || !this.document) return;
-    this.events.progress(progress({ format: 'pdf', page: this.pageNumber, scroll: this.scrollRatio() }, (this.pageNumber - 1 + this.scrollRatio()) / this.document.numPages));
+    const scroll = this.lastScroll = this.scrollRatio();
+    this.events.progress(progress({ format: 'pdf', page: this.pageNumber, scroll }, (this.pageNumber - 1 + scroll) / this.document.numPages));
   }
   private onScroll = () => { cancelAnimationFrame(this.frame); this.frame = requestAnimationFrame(() => this.emit()); };
   scroll(direction: -1 | 1): void {

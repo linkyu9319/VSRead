@@ -46,6 +46,11 @@ export function App() {
   const updateOperation = useRef(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [shelfSyncing, setShelfSyncing] = useState(false);
+  const [shelfRevision, setShelfRevision] = useState(0);
+  const [shelfNotice, setShelfNotice] = useState('');
+  const triedFirstShelfSync = useRef(false);
+  const syncingShelf = useRef(false);
   const [initializing, setInitializing] = useState(true);
   const [saveState, setSaveState] = useState('本地自动保存');
   const [focusMode, setFocusMode] = useState(() => savedView().focus === true);
@@ -90,6 +95,10 @@ export function App() {
     opening.current++; setSource(undefined); setPage('shelf'); setInitialOnlineBookId(undefined); rememberBook();
     if (isDesktop) { setRibbonTab('file'); setSettingsVisible(false); setUpdatesVisible(false); }
     void writer.current!.flush();
+    if (isDesktop && !triedFirstShelfSync.current) {
+      triedFirstShelfSync.current = true;
+      void syncShelfFromIde(true);
+    }
   };
   const openOnline = (id: string) => {
     opening.current++; setSource(undefined); setPage('online'); setInitialOnlineBookId(id); setSettingsVisible(false); setUpdatesVisible(false);
@@ -155,6 +164,27 @@ export function App() {
     }
     catch (error) { reportError(error); }
     finally { setBusy(false); }
+  };
+  const syncShelfFromIde = async (onlyWhenEmpty = false) => {
+    if (syncingShelf.current) return;
+    syncingShelf.current = true;
+    setShelfSyncing(true);
+    setShelfNotice('');
+    try {
+      await Promise.all([writer.current!.flush(), flushReadingProgress()]);
+      const { library: next, report } = await request('shelf.syncFromIde', { onlyWhenEmpty });
+      if (onlyWhenEmpty && !report.found) return;
+      setLibrary(next);
+      const added = report.local + report.online;
+      if (added || report.cached || !onlyWhenEmpty) setShelfRevision(value => value + 1);
+      if (!onlyWhenEmpty || added || report.cached || report.failures) {
+        const status = !report.found ? '没有找到本机 IDE 的青菜阅读书架。'
+          : added || report.cached ? `已同步 ${report.local} 本本地书、${report.online} 本在线书和 ${report.cached} 章缓存。`
+          : '没有需要加入的新书。';
+        setShelfNotice(report.failures ? `${status}有 ${report.failures} 项未读到，可再次同步。` : status);
+      }
+    } catch (error) { reportError(error); }
+    finally { syncingShelf.current = false; setShelfSyncing(false); }
   };
   const onProgress = useCallback((id: string, value: Progress) => {
     setSaveState('正在保存…');
@@ -240,7 +270,7 @@ export function App() {
     if (updatesVisible && event.target instanceof Element && !event.target.closest('.update-panel, [data-update-toggle]')) setUpdatesVisible(false);
   }}>
     {isDesktop ? <DesktopToolbar tab={ribbonTab} format={source?.book.format} settings={library.settings}
-      busy={busy || initializing} settingsVisible={settingsVisible} updatesVisible={updatesVisible} settingsToggle={settingsToggle}
+      busy={busy || shelfSyncing || initializing} settingsVisible={settingsVisible} updatesVisible={updatesVisible} settingsToggle={settingsToggle}
       onTab={selectRibbonTab} onChange={updateSettings} onShelf={showShelf} onOnline={showOnline} onImport={() => void importBooks()}
       onBlank={showWorkspace} onSettings={toggleSettings} onUpdates={showUpdates} onFocus={() => setFocusMode(true)}
       onLogs={() => { void request('diagnostics.open', undefined).catch(reportError); }} /> :
@@ -254,7 +284,10 @@ export function App() {
       : initializing ? <div className="initial-loading"><span className="spinner" />正在打开书架…</div>
       : page === 'online' ? <OnlineHub settings={library.settings} onError={reportError} initialBookId={initialOnlineBookId} resetVersion={onlineNavVersion} onBackToShelf={showShelf} />
       : source ? <ReaderView key={source.book.id + (source.book.encoding ?? '')} source={source} settings={library.settings} onProgress={onProgress} onMetadata={onMetadata} onError={reportError} onEncoding={encoding => { if (!busy) void changeEncoding(encoding); }} />
-      : <Bookshelf books={library.books} busy={busy} onOpen={id => void open(id)} onOpenOnline={openOnline} onShowSources={showOnline} onError={reportError} onImport={() => void importBooks()} onPin={(id, pinned) => { void request('pin', { id, pinned }).then(setLibrary).catch(reportError); }} onRemove={id => { void writer.current!.flush().then(() => request('remove', { id })).then(setLibrary).catch(reportError); }} />}
+      : <Bookshelf books={library.books} busy={busy || shelfSyncing} syncingIde={shelfSyncing} syncNotice={shelfNotice} refreshVersion={shelfRevision}
+        onSyncFromIde={isDesktop ? () => void syncShelfFromIde() : undefined} onOpen={id => void open(id)} onOpenOnline={openOnline} onShowSources={showOnline}
+        onError={reportError} onImport={() => void importBooks()} onPin={(id, pinned) => { void request('pin', { id, pinned }).then(setLibrary).catch(reportError); }}
+        onRemove={id => { void writer.current!.flush().then(() => request('remove', { id })).then(setLibrary).catch(reportError); }} />}
     </main>
     {(settingsVisible || updatesVisible) && <div className="settings-dismiss" aria-hidden="true" />}
     {settingsVisible && <Settings value={library.settings} desktop={isDesktop} format={source?.book.format} onChange={updateSettings} onClose={() => { setSettingsVisible(false); settingsToggle.current?.focus(); }} />}

@@ -38,3 +38,7 @@ VS Code 原生自动更新使用配置的扩展市场，不会追踪 GitHub Rele
 发布者创建正式版本标签（如 `v0.2.0`）和 Release，并上传对应的 `vsread-0.2.0.vsix`。一键更新要求 GitHub Release API 返回该附件的有效 SHA-256 摘要。仅提交代码或创建 Git 标签不会生成可供检查的 Release。
 
 参考：[GitHub Release API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)、[Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)。
+
+### Windows EXE 签名
+
+发布者可通过 `VSREAD_WINDOWS_CERT_THUMBPRINT` 选择 Windows 证书存储中的代码签名证书，或通过 `WIN_CSC_LINK` 和 `WIN_CSC_KEY_PASSWORD` 在构建环境中提供证书文件。构建签名版本后，用 PowerShell 的 `Get-AuthenticodeSignature` 验证最终 EXE 的签名状态为 `Valid` 再发布。

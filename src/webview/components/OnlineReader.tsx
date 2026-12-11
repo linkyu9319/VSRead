@@ -6,6 +6,7 @@ import { formatPercentage } from '../../shared/format';
 import { isDesktop, request } from '../bridge';
 import { OnlineProgressWriter, type ChapterPosition } from '../onlineProgress';
 import { registerProgressFlusher } from '../readingProgress';
+import { readScrollRatio } from '../readers/readerScroll';
 import { Icon } from './Icon';
 import { CacheAllControls } from './CacheAllControls';
 import { SourceSwitchPanel } from './SourceSwitchPanel';
@@ -93,7 +94,7 @@ export function OnlineReader(props: Props) {
       node.scrollTo({ top: lastPosition.current.scroll * Math.max(0, node.scrollHeight - node.clientHeight), behavior: 'instant' });
     }
     viewportSize.current = { width: node.clientWidth, height: node.clientHeight };
-    remember({ chapter: shownChapter.current, scroll: Math.min(1, Math.max(0, node.scrollTop / Math.max(1, node.scrollHeight - node.clientHeight))) }, immediateUi);
+    remember({ chapter: shownChapter.current, scroll: readScrollRatio(node, lastPosition.current.scroll) }, immediateUi);
   }, [remember]);
   const capture = useCallback(() => sample(true), [sample]);
   const onScroll = useCallback(() => sample(false), [sample]);
@@ -147,7 +148,7 @@ export function OnlineReader(props: Props) {
     if (!document.querySelector('[role="dialog"]')) node.focus({ preventScroll: true });
     viewportSize.current = { width: node.clientWidth, height: node.clientHeight };
     readable.current = true;
-    remember({ chapter: displayed.index, scroll: node.scrollTop / Math.max(1, node.scrollHeight - node.clientHeight) });
+    remember({ chapter: displayed.index, scroll: readScrollRatio(node, displayed.scroll) });
   }, [displayed, remember]);
   useLayoutEffect(() => {
     const node = viewport.current;

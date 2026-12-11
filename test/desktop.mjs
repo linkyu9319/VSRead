@@ -5,23 +5,28 @@ import { _electron } from 'playwright';
 import { expect } from '@playwright/test';
 import { createFixtures } from './fixtures.mjs';
 import onlineModule from '../src/extension/online/library.ts';
+import libraryModule from '../src/extension/library.ts';
+import storeModule from '../src/extension/store.ts';
 
 const { OnlineLibrary } = onlineModule;
 
 const testDirectory = path.resolve('.test-data');
 await mkdir(testDirectory, { recursive: true });
 const profile = await mkdtemp(path.join(testDirectory, 'desktop-'));
+const roaming = path.join(profile, 'roaming');
+const ideStorage = path.join(roaming, 'CodeBuddy CN', 'User', 'globalStorage', 'vsread-local.vsread');
 const fixtures = await createFixtures(path.join(profile, 'fixtures'));
 const executablePath = process.env.VSREAD_DESKTOP_EXECUTABLE;
 const launch = () => _electron.launch({
   executablePath,
   args: [...(executablePath ? [] : [path.resolve('dist/desktop')]), `--user-data-dir=${profile}`],
+  env: { ...process.env, APPDATA: roaming, LOCALAPPDATA: path.join(profile, 'local-app-data') },
 });
 
 // 通过既有书库 API 准备离线缓存，使应用进程使用真实落盘数据，测试可脱离书源站点执行。
 async function seedOnlineBook() {
   const address = 'https://desktop.example';
-  const online = new OnlineLibrary(path.join(profile, 'online'), {
+  const online = new OnlineLibrary(path.join(ideStorage, 'online'), {
     fetchText: async url => ({ url, text: url.endsWith('/book')
       ? '<a class="chapter" href="/first">第一章 灯塔</a>'
       : '<article id="content">灯塔的故事已经缓存。</article>' }),
@@ -35,12 +40,22 @@ async function seedOnlineBook() {
   }) });
   const book = await online.add({ sourceId: imported.sources[0].id, title: '离线灯塔', url: `${address}/book` });
   await online.chapter(book.id, 0);
+  await online.saveProgress(book.id, 0, 0.2);
   await online.flush();
 }
 
 let desktop;
 try {
+  const ideStore = new storeModule.LibraryStore(ideStorage);
+  await ideStore.load();
+  const ideLibrary = new libraryModule.BookLibrary(ideStore, path.resolve('dist/desktop/txtWorker.cjs'));
+  const ideBook = await ideLibrary.importFile(path.join(fixtures, 'large.pdf'));
+  ideBook.title = 'IDE 里的 PDF';
+  ideBook.progress = { position: { format: 'pdf', page: 2, scroll: 0 }, percentage: 1 / 3, updatedAt: new Date().toISOString() };
+  await ideStore.save();
   await seedOnlineBook();
+  const beforeLocal = await readFile(path.join(ideStorage, 'library.json'), 'utf8');
+  const beforeOnline = await readFile(path.join(ideStorage, 'online', 'online.json'), 'utf8');
   desktop = await launch();
   assert.equal(await desktop.evaluate(({ app }) => app.getPath('userData')), profile);
   const page = await desktop.firstWindow();
@@ -48,10 +63,33 @@ try {
   await page.emulateMedia({ colorScheme: 'light' });
   await expect(page.getByRole('button', { name: '打开文件', exact: true })).toBeEnabled();
   await expect(page.getByRole('region', { name: '空白文档' })).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator('.desktop-titlebar')).toHaveCSS('background-color', 'rgb(237, 241, 246)');
+  await expect(page.locator('.desktop-ribbon')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  await expect(page.locator('.desktop-blank-stage')).toHaveCSS('background-color', 'rgb(228, 232, 239)');
   await expect(page.getByRole('button', { name: '我的书架', exact: true })).toBeHidden();
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()), '文档预览');
+  if (process.platform === 'win32') {
+    assert(await page.evaluate(() => {
+      const overlay = navigator.windowControlsOverlay;
+      const area = overlay?.getTitlebarAreaRect();
+      return overlay?.visible && area.height >= 34 && area.width < innerWidth;
+    }), 'Windows 原生窗口按钮应占用功能区顶部预留区域');
+  }
   assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
   const tab = name => page.getByRole('button', { name, exact: true }).click();
+
+  await tab('文件');
+  await tab('我的书架');
+  await expect(page.getByRole('status').filter({ hasText: '已同步 1 本本地书、1 本在线书和 1 章缓存' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '阅读 离线灯塔', exact: true })).toBeVisible();
+  await tab('从 IDE 同步书架');
+  await expect(page.getByRole('status').filter({ hasText: '没有需要加入的新书' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '阅读 IDE 里的 PDF', exact: true })).toHaveCount(1);
+  assert.equal(await readFile(path.join(ideStorage, 'library.json'), 'utf8'), beforeLocal);
+  assert.equal(await readFile(path.join(ideStorage, 'online', 'online.json'), 'utf8'), beforeOnline);
+  await tab('阅读 IDE 里的 PDF');
+  await expect(page.locator('.pdf-page .textLayer')).toContainText('VSRead - Page 2');
+  console.log('通过空桌面书架读取已有 CodeBuddy 书架、离线缓存和阅读页码，重复同步无副本');
 
   const open = async file => {
     await desktop.evaluate(({ dialog }, filePath) => {
@@ -85,6 +123,7 @@ try {
   await tab('我的书架');
   await page.getByRole('button', { name: '阅读 离线灯塔', exact: true }).click();
   await expect(page.getByTestId('online-reading-surface')).toContainText('灯塔的故事已经缓存。');
+  await expect(page.locator('.online-reader .page-controls')).toContainText(/(?:19|20)\.\d{2}%/);
   await expect(page.getByRole('heading', { name: '离线灯塔' })).toBeHidden();
   await expect(page.getByRole('button', { name: '导出 TXT', exact: true })).toBeHidden();
   await tab('导航');
@@ -102,6 +141,14 @@ try {
   await expect(paper).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.getByRole('complementary', { name: '章节目录' })).toBeHidden();
   await expect(page.locator('.desktop-header')).not.toContainText('demo');
+  await page.getByLabel('纸面').selectOption('green');
+  await expect(paper).toHaveCSS('background-color', 'rgb(220, 235, 220)');
+  await page.getByLabel('纸面').selectOption('white');
+  await expect(paper).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+  const styles = page.getByRole('group', { name: '样式', exact: true });
+  await styles.getByRole('button', { name: '紧凑', exact: true }).click();
+  await expect(paper).toHaveCSS('font-size', '17px');
+  await styles.getByRole('button', { name: '正文', exact: true }).click();
   await page.getByRole('button', { name: '增大字号' }).click();
   await expect(paper).toHaveCSS('font-size', '20px');
   await page.getByRole('button', { name: '阅读设置' }).click();

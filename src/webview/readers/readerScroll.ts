@@ -12,3 +12,9 @@ export function stopReadingScroll(surface: HTMLElement): void {
 export function resetReadingScroll(surface: HTMLElement, top = 0): void {
   surface.scrollTo({ top, left: 0, behavior: 'instant' });
 }
+
+/** 整页容得下时，保留从其他视口恢复的位置。 */
+export function readScrollRatio(surface: HTMLElement, restored: number): number {
+  const range = surface.scrollHeight - surface.clientHeight;
+  return range > 0 ? Math.min(1, Math.max(0, surface.scrollTop / range)) : restored;
+}

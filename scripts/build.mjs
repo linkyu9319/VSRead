@@ -21,7 +21,7 @@ if (desktop) {
     outdir: 'dist/desktop', external: ['electron', 'vscode'], sourcemap: false,
   });
   await viteBuild({ build: { outDir: '../../' + webviewDir } });
-  await cp('media/icon.png', 'dist/desktop/icon.png');
+  await cp('media/desktop-icon.png', 'dist/desktop/icon.png');
   await writeFile('dist/desktop/package.json', JSON.stringify({
     name: 'vsread-desktop', productName: 'VSRead Desktop', version: manifest.version, main: 'main.cjs', license: manifest.license,
   }, null, 2) + '\n');
