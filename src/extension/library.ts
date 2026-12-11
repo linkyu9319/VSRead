@@ -11,6 +11,7 @@ const ENCODINGS = new Set(['auto', 'utf-8', 'gb18030', 'utf-16le', 'utf-16be']);
 
 export class BookLibrary {
   private textIndexCache = new Map<string, TextIndex>();
+  private fileChanges = Promise.resolve();
   constructor(readonly store: LibraryStore, private readonly workerPath: string) {}
 
   book(id: unknown): BookRecord {
@@ -27,6 +28,10 @@ export class BookLibrary {
   }
 
   async importFile(source: string, original?: BookRecord): Promise<BookRecord> {
+    return this.changeFiles(() => this.importFileAndSave(source, original));
+  }
+
+  private async importFileAndSave(source: string, original?: BookRecord): Promise<BookRecord> {
     const format = path.extname(source).slice(1).toLowerCase() as BookFormat;
     if (!['txt', 'epub', 'pdf'].includes(format)) throw new Error('仅支持 TXT、EPUB 和 PDF');
     const info = await stat(source);
@@ -36,7 +41,7 @@ export class BookLibrary {
     const hash = createHash('sha256').update(format);
     for await (const chunk of createReadStream(source)) hash.update(chunk);
     const id = hash.digest('hex');
-    if (original && original.id !== id) throw new Error('IDE 书籍内容与索引不匹配');
+    if (original && original.id !== id) throw new Error('来源书籍内容与索引不匹配');
     const existing = this.store.data.books.find(book => book.id === id);
     if (existing) return existing;
     const book: BookRecord = { id, format, title: path.basename(source, path.extname(source)), importedAt: new Date().toISOString(), size: info.size };
@@ -72,6 +77,32 @@ export class BookLibrary {
     }
   }
 
+  remove(id: string): Promise<void> {
+    return this.changeFiles(async () => {
+      const data = this.store.data;
+      const index = data.books.findIndex(book => book.id === id);
+      if (index < 0) return;
+      const [book] = data.books.splice(index, 1);
+      const wasLastBook = data.lastBookId === id;
+      if (wasLastBook) data.lastBookId = undefined;
+      try { await this.store.save(); }
+      catch (error) {
+        data.books.splice(index, 0, book);
+        if (wasLastBook && !data.lastBookId) data.lastBookId = id;
+        throw error;
+      }
+      this.evictTextIndex(id);
+      await rm(this.directory(book), { recursive: true, force: true });
+    });
+  }
+
+  private changeFiles<T>(operation: () => Promise<T>): Promise<T> {
+    // 删除和同步导入可能命中同一本书，目录操作必须等前一次写盘结束。
+    const result = this.fileChanges.then(operation);
+    this.fileChanges = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
   async prepareText(book: BookRecord, encoding: TextEncoding): Promise<TextIndex> {
     if (!ENCODINGS.has(encoding)) throw new Error('不支持的文字编码');
     const staging = path.join(this.directory(book), `prepare-${randomUUID()}`);
@@ -96,7 +127,7 @@ export class BookLibrary {
       return index;
     } finally { await rm(staging, { recursive: true, force: true }); }
   }
-  evictTextIndex(bookId: string): void {
+  private evictTextIndex(bookId: string): void {
     const prefix = `${bookId}:`;
     for (const key of this.textIndexCache.keys()) if (key.startsWith(prefix)) this.textIndexCache.delete(key);
   }

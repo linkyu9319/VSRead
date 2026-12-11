@@ -68,7 +68,14 @@ async function mockEnhancedHost(page: Page) {
           const localBook = args?.id && library.books.find((item: any) => item.id === args.id);
           const onlineBook = args?.id && online.books.find((item: any) => item.id === args.id);
           switch (method) {
-            case 'init': result = library; break;
+            case 'init': result = { ...library, canSyncFromDesktop: true }; break;
+            case 'shelf.syncFromDesktop': {
+              const id = '8'.repeat(64);
+              const exists = library.books.some((item: { id: string }) => item.id === id);
+              if (!exists) library.books.push({ id, format: 'txt', title: '桌面读本', importedAt: '2026-11-14T00:00:00.000Z', size: 1024 });
+              result = { library, report: { found: true, local: exists ? 0 : 1, online: 0, cached: 0, failures: 0 } };
+              break;
+            }
             case 'open':
               library.lastBookId = localBook.id;
               result = { book: localBook, ...(localBook.format === 'txt' ? { textIndex: (await textData()).index } : {}) };
@@ -195,6 +202,19 @@ test.beforeEach(async ({ page }) => {
   await mockEnhancedHost(page);
   await page.goto('/');
   await expect(page.getByRole('region', { name: '我的书架', exact: true })).toBeVisible();
+});
+
+test('Windows IDE 书架可同步桌面书籍并打开，重复同步保留一个副本', async ({ page }) => {
+  const sync = page.getByRole('button', { name: '从桌面版同步书架', exact: true });
+  const book = page.getByRole('button', { name: '阅读 桌面读本', exact: true });
+  await sync.click();
+  await expect(book).toBeVisible();
+  await expect(page.locator('.shelf-notice')).toContainText('已同步 1 本本地书');
+  await sync.click();
+  await expect(page.locator('.shelf-notice')).toContainText('没有需要加入的新书');
+  await expect(book).toHaveCount(1);
+  await book.click();
+  await expect(page.locator('.txt-content')).toContainText('第一章 星海');
 });
 
 test('书架筛选、排序、置顶与在线批量检查更新', async ({ page }) => {

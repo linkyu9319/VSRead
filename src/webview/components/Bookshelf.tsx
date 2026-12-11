@@ -13,10 +13,10 @@ type ShelfItem =
   | { kind: 'local'; book: BookRecord; updatedAt: string; addedAt: string; progress: number; pinned: boolean; newChapters: number }
   | { kind: 'online'; book: OnlineBookRecord; updatedAt: string; addedAt: string; progress: number; pinned: boolean; newChapters: number };
 
-export function Bookshelf({ books, onOpen, onOpenOnline, onShowSources, onImport, onPin, onRemove, onError, busy, onSyncFromIde, syncingIde, syncNotice, refreshVersion }: {
+export function Bookshelf({ books, onOpen, onOpenOnline, onShowSources, onImport, onPin, onRemove, onError, busy, shelfSync, syncNotice, refreshVersion }: {
   books: BookRecord[]; onOpen(id: string): void; onOpenOnline(id: string): void; onShowSources(): void;
   onImport(): void; onPin(id: string, pinned: boolean): void; onRemove(id: string): void; onError(error: unknown): void; busy: boolean;
-  onSyncFromIde?(): void; syncingIde?: boolean; syncNotice?: string; refreshVersion?: number;
+  shelfSync?: { from: 'IDE' | '桌面版'; pending: boolean; run(): void }; syncNotice?: string; refreshVersion?: number;
 }) {
   const [onlineBooks, setOnlineBooks] = useState<OnlineBookRecord[]>([]);
   const [sources, setSources] = useState<BookSource[]>([]);
@@ -124,13 +124,13 @@ export function Bookshelf({ books, onOpen, onOpenOnline, onShowSources, onImport
     <div className="shelf-heading">
       <div><h2>我的书架 <span>{allItems.length.toString().padStart(2, '0')}</span></h2><p className="shelf-summary">本地 {books.length} 本 · 在线 {onlineBooks.length} 本</p></div>
       <div className="shelf-actions">
-        {onSyncFromIde && <button className="text-button" disabled={busy} onClick={onSyncFromIde}><Icon name="update" size={15} />从 IDE 同步书架</button>}
+        {shelfSync && <button className="text-button" disabled={busy || !!pending || checkingUpdates} onClick={shelfSync.run}><Icon name="update" size={15} />{shelfSync.from === 'IDE' ? '从 IDE 同步书架' : '从桌面版同步书架'}</button>}
         {onlineBooks.length > 0 && <button className="text-button" onClick={() => void checkOnlineUpdates()} disabled={checkingUpdates || busy} aria-label="检查在线书籍更新"><Icon name="update" size={15} />{checkingUpdates ? '检查中…' : '检查更新'}</button>}
         <button className="text-button" onClick={onShowSources}><Icon name="search" size={16} />搜索在线书籍</button>
-        <button className="primary" onClick={onImport} disabled={busy}><Icon name="plus" size={16} />{busy && !syncingIde ? '导入中…' : '导入书籍'}</button>
+        <button className="primary" onClick={onImport} disabled={busy}><Icon name="plus" size={16} />{busy && !shelfSync?.pending ? '导入中…' : '导入书籍'}</button>
       </div>
     </div>
-    {syncingIde && <p className="shelf-loading" role="status">正在同步 IDE 书架…</p>}
+    {shelfSync?.pending && <p className="shelf-loading" role="status">正在同步{shelfSync.from === 'IDE' ? ' IDE ' : '桌面版'}书架…</p>}
     {syncNotice && <p className="online-message shelf-notice" role="status">{syncNotice}</p>}
     {updateNotice && <p className="online-message shelf-notice" role="status"><span>{updateNotice}</span><button className="icon-button" aria-label="关闭更新提示" onClick={() => setUpdateNotice('')}><Icon name="close" size={14} /></button></p>}
     {allItems.length > 0 && <div className="shelf-controls" role="region" aria-label="书架筛选与排序">
@@ -174,8 +174,8 @@ export function Bookshelf({ books, onOpen, onOpenOnline, onShowSources, onImport
             <Icon name="right" />
           </button>
           <div className="book-card-actions">
-            <button className={`icon-button pin-book${book.pinned ? ' active' : ''}`} title={book.pinned ? `取消置顶 ${book.title}` : `置顶 ${book.title}`} aria-label={book.pinned ? `取消置顶 ${book.title}` : `置顶 ${book.title}`} onClick={() => onPin(book.id, !book.pinned)}><Icon name="pin" size={14} /></button>
-            <button className="icon-button remove-book" title={`移除 ${book.title}`} aria-label={`移除 ${book.title}`} onClick={() => onRemove(book.id)}><Icon name="trash" size={15} /></button>
+            <button className={`icon-button pin-book${book.pinned ? ' active' : ''}`} title={book.pinned ? `取消置顶 ${book.title}` : `置顶 ${book.title}`} aria-label={book.pinned ? `取消置顶 ${book.title}` : `置顶 ${book.title}`} disabled={busy} onClick={() => onPin(book.id, !book.pinned)}><Icon name="pin" size={14} /></button>
+            <button className="icon-button remove-book" title={`移除 ${book.title}`} aria-label={`移除 ${book.title}`} disabled={busy} onClick={() => onRemove(book.id)}><Icon name="trash" size={15} /></button>
           </div>
         </div>;
       })}</div>}

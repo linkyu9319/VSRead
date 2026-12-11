@@ -9,10 +9,14 @@ import { disposeReplaceRuleWorker } from './online/replaceRules';
 import { UpdateService } from './updates';
 import { createReaderSession, errorMessage } from './readerHost';
 import { DiagnosticLog, diagnosticError } from './diagnostics';
+import { windowsReadingProgressSync } from './progressSync';
+import { desktopShelfRoot, importShelfFrom } from './shelfSync';
+import type { ShelfSyncResult } from '../shared/model';
 
 let store: LibraryStore | undefined;
 let onlineStore: OnlineLibrary | undefined;
 let diagnostics: DiagnosticLog | undefined;
+let shelfSyncInFlight: Promise<ShelfSyncResult> | undefined;
 const searchSessions = new Set<() => void>();
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -40,6 +44,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   try { await online.load(); onlineStore = online; }
   catch (error) { onlineError = `在线书库暂不可用：${errorMessage(error)}`; log.write('error', 'online.load_failed', diagnosticError(error)); }
   const updates = new UpdateService(context, { log: log.write });
+  const progressSync = windowsReadingProgressSync(log.write);
+  const canSyncFromDesktop = process.platform === 'win32' && context.globalStorageUri.scheme === 'file';
   let panel: vscode.WebviewPanel | undefined;
   let importing = false;
   let requestedView: 'online' | undefined;
@@ -54,15 +60,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const importBooks = async (resource?: vscode.Uri): Promise<string | undefined> => {
     requireLibrary();
     if (importing) throw new Error('正在导入，请稍候');
-    // 资源管理器会传 URI；侧栏标题菜单可能传视图上下文，应走文件选择器。
-    const selected = resource instanceof vscode.Uri ? [resource] : await vscode.window.showOpenDialog({
-      canSelectMany: true, openLabel: '导入到 VSRead',
-      filters: { '电子书': ['epub', 'txt', 'pdf'] },
-    });
-    if (!selected?.length) return undefined;
     importing = true;
-    let importedBookId: string | undefined;
     try {
+      // 资源管理器会传 URI；侧栏标题菜单可能传视图上下文，应走文件选择器。
+      const selected = resource instanceof vscode.Uri ? [resource] : await vscode.window.showOpenDialog({
+        canSelectMany: true, openLabel: '导入到 VSRead',
+        filters: { '电子书': ['epub', 'txt', 'pdf'] },
+      });
+      if (!selected?.length) return undefined;
+      let importedBookId: string | undefined;
       await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'VSRead · 正在导入本地书籍' }, async progress => {
         const failures: string[] = [];
         for (const uri of selected) {
@@ -81,6 +87,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     } finally { importing = false; }
   };
 
+  const syncFromDesktop = async (): Promise<ShelfSyncResult> => {
+    if (shelfSyncInFlight) return shelfSyncInFlight;
+    if (importing) throw new Error('正在导入，请稍候');
+    importing = true;
+    shelfSyncInFlight = importShelfFrom(desktopShelfRoot(), library, online, progressSync, log.write);
+    try { return await shelfSyncInFlight; }
+    finally { shelfSyncInFlight = undefined; importing = false; }
+  };
+
   const configure = async (target: vscode.WebviewPanel) => {
     if (panel && panel !== target) panel.dispose();
     panel = target;
@@ -91,7 +106,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return Promise.resolve(target.webview.postMessage(payload)).catch(() => false);
     };
     const session = createReaderSession({
-      libraryStore, library, online, log, localError: libraryError, onlineError,
+      libraryStore, library, online, log, localError: libraryError, onlineError, sync: progressSync,
       platform: {
         initialView() {
           const initial = { initialView: requestedView, initialFocus: requestedFocus };
@@ -101,6 +116,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         setFocus: enabled => setPanelFocus(target, enabled),
         openLogs,
         importBooks,
+        syncFromDesktop: canSyncFromDesktop ? syncFromDesktop : undefined,
         async confirmRemove(title) {
           return await vscode.window.showWarningMessage(`从书架移除《${title}》及其阅读进度？原文件会保留。`, { modal: true }, '移除') === '移除';
         },
@@ -190,6 +206,7 @@ export async function deactivate(): Promise<void> {
   searchSessions.clear();
   onlineStore?.cancelAllCacheJobs();
   disposeReplaceRuleWorker();
+  await shelfSyncInFlight?.catch(() => undefined);
   await Promise.all([store?.flush(), onlineStore?.flush()]);
   await diagnostics?.flush();
 }

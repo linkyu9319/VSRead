@@ -134,9 +134,9 @@ export class OnlineLibrary {
             try {
               const filename = source.cacheFile(incoming, original);
               const bytes = (await stat(filename)).size;
-              if (bytes < 1 || bytes > 100 * 1024 * 1024) throw new Error('IDE 缓存大小无效');
+              if (bytes < 1 || bytes > 100 * 1024 * 1024) throw new Error('来源章节缓存大小无效');
               const text = await readFile(filename, 'utf8');
-              if (!text.trim()) throw new Error('IDE 缓存为空');
+              if (!text.trim()) throw new Error('来源章节缓存为空');
               await this.storeCachedText(book, chapter, text);
               result.cached++;
             } catch { result.failures++; }

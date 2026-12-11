@@ -46,6 +46,7 @@ export function App() {
   const updateOperation = useRef(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [canSyncFromDesktop, setCanSyncFromDesktop] = useState(false);
   const [shelfSyncing, setShelfSyncing] = useState(false);
   const [shelfRevision, setShelfRevision] = useState(0);
   const [shelfNotice, setShelfNotice] = useState('');
@@ -97,7 +98,7 @@ export function App() {
     void writer.current!.flush();
     if (isDesktop && !triedFirstShelfSync.current) {
       triedFirstShelfSync.current = true;
-      void syncShelfFromIde(true);
+      void syncShelf(true);
     }
   };
   const openOnline = (id: string) => {
@@ -123,6 +124,7 @@ export function App() {
     const restored = savedView();
     void request('init', undefined).then(data => {
       setLibrary(data);
+      setCanSyncFromDesktop(data.canSyncFromDesktop === true);
       if (typeof data.initialFocus === 'boolean') setFocusMode(data.initialFocus);
       if (initialToken !== opening.current) return;
       if (data.initialView === 'online') showOnline();
@@ -165,20 +167,23 @@ export function App() {
     catch (error) { reportError(error); }
     finally { setBusy(false); }
   };
-  const syncShelfFromIde = async (onlyWhenEmpty = false) => {
+  const shelfPeer = isDesktop ? 'IDE' : canSyncFromDesktop ? '桌面版' : undefined;
+  const syncShelf = async (onlyWhenEmpty = false) => {
     if (syncingShelf.current) return;
     syncingShelf.current = true;
     setShelfSyncing(true);
     setShelfNotice('');
     try {
       await Promise.all([writer.current!.flush(), flushReadingProgress()]);
-      const { library: next, report } = await request('shelf.syncFromIde', { onlyWhenEmpty });
+      const { library: next, report } = isDesktop
+        ? await request('shelf.syncFromIde', { onlyWhenEmpty })
+        : await request('shelf.syncFromDesktop', undefined);
       if (onlyWhenEmpty && !report.found) return;
       setLibrary(next);
       const added = report.local + report.online;
       if (added || report.cached || !onlyWhenEmpty) setShelfRevision(value => value + 1);
       if (!onlyWhenEmpty || added || report.cached || report.failures) {
-        const status = !report.found ? '没有找到本机 IDE 的青菜阅读书架。'
+        const status = !report.found ? (isDesktop ? '没有找到本机 IDE 的青菜阅读书架。' : '没有找到本机桌面版的青菜阅读书架。')
           : added || report.cached ? `已同步 ${report.local} 本本地书、${report.online} 本在线书和 ${report.cached} 章缓存。`
           : '没有需要加入的新书。';
         setShelfNotice(report.failures ? `${status}有 ${report.failures} 项未读到，可再次同步。` : status);
@@ -284,8 +289,9 @@ export function App() {
       : initializing ? <div className="initial-loading"><span className="spinner" />正在打开书架…</div>
       : page === 'online' ? <OnlineHub settings={library.settings} onError={reportError} initialBookId={initialOnlineBookId} resetVersion={onlineNavVersion} onBackToShelf={showShelf} />
       : source ? <ReaderView key={source.book.id + (source.book.encoding ?? '')} source={source} settings={library.settings} onProgress={onProgress} onMetadata={onMetadata} onError={reportError} onEncoding={encoding => { if (!busy) void changeEncoding(encoding); }} />
-      : <Bookshelf books={library.books} busy={busy || shelfSyncing} syncingIde={shelfSyncing} syncNotice={shelfNotice} refreshVersion={shelfRevision}
-        onSyncFromIde={isDesktop ? () => void syncShelfFromIde() : undefined} onOpen={id => void open(id)} onOpenOnline={openOnline} onShowSources={showOnline}
+      : <Bookshelf books={library.books} busy={busy || shelfSyncing} syncNotice={shelfNotice} refreshVersion={shelfRevision}
+        shelfSync={shelfPeer && { from: shelfPeer, pending: shelfSyncing, run: () => void syncShelf() }}
+        onOpen={id => void open(id)} onOpenOnline={openOnline} onShowSources={showOnline}
         onError={reportError} onImport={() => void importBooks()} onPin={(id, pinned) => { void request('pin', { id, pinned }).then(setLibrary).catch(reportError); }}
         onRemove={id => { void writer.current!.flush().then(() => request('remove', { id })).then(setLibrary).catch(reportError); }} />}
     </main>

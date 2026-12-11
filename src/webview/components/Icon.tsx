@@ -23,6 +23,17 @@ const paths = {
   margin: 'M8 4H4v16h4m8-16h4v16h-4M7 12h10m-8-2-2 2 2 2m6-4 2 2-2 2',
   pages: 'M3 4h7v16H3zm11 0h7v16h-7zM5 8h3m-3 4h3m8-4h3m-3 4h3',
   contrast: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 0v18m3-14h2m-2 5h3m-3 5h2',
+  save: 'M5 3h11l3 3v15H5V3Zm3 0v6h7V3M8 21v-7h8v7',
+  print: 'M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7zM16 12h1',
+  paste: 'M8 5H5v16h14V5h-3M9 3h6v4H9zm0 9h6m-6 4h6',
+  cut: 'M7 8a3 3 0 1 0-1-5 3 3 0 0 0 1 5Zm0 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm2 1 11-13M9 7l11 13',
+  copy: 'M9 8h11v13H9zM5 17H4V3h11v2',
+  bullets: 'M9 5h11M9 12h11M9 19h11M4 5h.1M4 12h.1M4 19h.1',
+  numbering: 'M10 5h10M10 12h10M10 19h10M4 3h1v4m-1 0h2m-2 4h2l-2 4h2m-2 3h2v4H4',
+  alignLeft: 'M4 5h16M4 10h11M4 15h16M4 20h11',
+  alignCenter: 'M4 5h16M7 10h10M4 15h16M7 20h10',
+  alignRight: 'M4 5h16M9 10h11M4 15h16M9 20h11',
+  justify: 'M4 5h16M4 10h16M4 15h16M4 20h16',
 };
 export function Icon({ name, size = 18 }: { name: keyof typeof paths; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;

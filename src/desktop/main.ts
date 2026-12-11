@@ -8,11 +8,12 @@ import { disposeReplaceRuleWorker } from '../extension/online/replaceRules';
 import { DiagnosticLog, diagnosticError } from '../extension/diagnostics';
 import { createReaderSession, errorMessage } from '../extension/readerHost';
 import { windowsReadingProgressSync } from '../extension/progressSync';
+import { emptyShelfSync } from '../extension/shelfSync';
 import { DESKTOP_PREPARE_CLOSE, DESKTOP_READY_TO_CLOSE, DESKTOP_REPLY, DESKTOP_REQUEST } from '../shared/desktop';
-import { DEFAULT_SETTINGS, type IdeShelfSyncResult } from '../shared/model';
+import { DEFAULT_SETTINGS, type ShelfSyncResult } from '../shared/model';
 import { READER_URL, registerReaderResources } from './resources';
 import { desktopUpdates } from './updates';
-import { emptyIdeShelfSync, syncIdeShelf } from './ideShelf';
+import { syncIdeShelf } from './ideShelf';
 
 const appTitle = 'VSRead · 青菜阅读';
 const windowTitle = '文档预览';
@@ -77,7 +78,7 @@ async function start(): Promise<void> {
   });
 
   let importing = false;
-  let shelfSyncInFlight: Promise<IdeShelfSyncResult> | undefined;
+  let shelfSyncInFlight: Promise<ShelfSyncResult> | undefined;
   const progressSync = windowsReadingProgressSync(log.write);
   const importMarker = path.join(directory, 'ide-shelf-imported');
   const reader = createReaderSession({
@@ -116,12 +117,12 @@ async function start(): Promise<void> {
         } finally { importing = false; }
       },
       async syncFromIde(onlyWhenEmpty) {
-        if (onlyWhenEmpty && (libraryStore.data.books.length || online.listBooks().length)) return emptyIdeShelfSync();
+        if (onlyWhenEmpty && (libraryStore.data.books.length || online.listBooks().length)) return emptyShelfSync();
         if (shelfSyncInFlight) return shelfSyncInFlight;
         if (importing) throw new Error('正在导入，请稍候');
         importing = true;
         shelfSyncInFlight = (async () => {
-          if (onlyWhenEmpty && await access(importMarker).then(() => true, () => false)) return emptyIdeShelfSync();
+          if (onlyWhenEmpty && await access(importMarker).then(() => true, () => false)) return emptyShelfSync();
           const result = await syncIdeShelf(process.env.APPDATA || app.getPath('appData'), library, online, progressSync, log.write);
           // 首次引导只执行一次，手动删除的书籍不会在下次启动时又被自动加入。
           if (result.local || result.online) {

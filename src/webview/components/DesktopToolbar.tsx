@@ -43,6 +43,13 @@ function RibbonGroup({ label, children, rows = false, gallery = false }: { label
   </div>;
 }
 
+function ReadOnlyTool({ label, children, large = false }: { label: string; children: ReactNode; large?: boolean }) {
+  return <button type="button" className={large ? 'document-tool document-tool-large' : 'document-tool'}
+    aria-label={label} title={`${label}（只读文档）`} disabled>
+    {children}{large && <span>{label}</span>}
+  </button>;
+}
+
 export function DesktopToolbar(props: {
   tab: DesktopRibbonTab; format?: BookFormat; settings: ReaderSettings; busy: boolean;
   settingsVisible: boolean; updatesVisible: boolean; settingsToggle: RefObject<HTMLButtonElement | null>;
@@ -68,13 +75,15 @@ export function DesktopToolbar(props: {
       <div className="desktop-quick-access" aria-label="快速工具栏" role="group">
         <button className="icon-button desktop-open" aria-label="打开文件" title="打开文件" disabled={props.busy} onClick={props.onImport}><Icon name="folder" size={16} /></button>
         <button className="icon-button" aria-label="新建空白预览" title="新建空白预览" onClick={props.onBlank}><Icon name="file" size={16} /></button>
+        <ReadOnlyTool label="保存"><Icon name="save" size={16} /></ReadOnlyTool>
+        <ReadOnlyTool label="打印"><Icon name="print" size={16} /></ReadOnlyTool>
         <button className="icon-button" aria-label="隐藏工具栏" title="隐藏工具栏" onClick={props.onFocus}><Icon name="focus" size={15} /></button>
       </div>
+      <nav className="desktop-tabs" aria-label="功能区选项卡">
+        {tabs.map(tab => <button key={tab.id} data-ribbon-tab={tab.id} aria-pressed={props.tab === tab.id} onClick={() => props.onTab(tab.id)}>{tab.label}</button>)}
+      </nav>
       <span className="desktop-window-label">文档预览</span>
     </div>
-    <nav className="desktop-tabs" aria-label="功能区选项卡">
-      {tabs.map(tab => <button key={tab.id} data-ribbon-tab={tab.id} aria-pressed={props.tab === tab.id} onClick={() => props.onTab(tab.id)}>{tab.label}</button>)}
-    </nav>
     <div className="desktop-ribbon" aria-label="功能区">
       {props.tab === 'file' && <>
         <RibbonGroup label="打开">
@@ -88,6 +97,13 @@ export function DesktopToolbar(props: {
         </RibbonGroup>
       </>}
       {props.tab === 'format' && <>
+        <RibbonGroup label="剪贴板">
+          <ReadOnlyTool label="粘贴" large><Icon name="paste" size={21} /></ReadOnlyTool>
+          <div className="document-tool-column">
+            <ReadOnlyTool label="剪切"><Icon name="cut" size={15} /></ReadOnlyTool>
+            <ReadOnlyTool label="复制"><Icon name="copy" size={15} /></ReadOnlyTool>
+          </div>
+        </RibbonGroup>
         <RibbonGroup label={pdf ? '页面比例' : '字体'} rows>
           <div className="ribbon-row">
             {!pdf && <select aria-label="文档字体" value={settings.fontFamily} onChange={event => update({ fontFamily: event.target.value as ReaderSettings['fontFamily'] })}>
@@ -95,11 +111,30 @@ export function DesktopToolbar(props: {
             </select>}
             {sizeStepper}
           </div>
-          <div className="ribbon-row ribbon-segment" role="group" aria-label={pdf ? '缩放预设' : '字号预设'}>
-            {pdf ? [0.75, 1, 1.25].map(zoom => <button key={zoom} type="button" title={`缩放到 ${Math.round(zoom * 100)}%`} aria-pressed={settings.zoom === zoom} onClick={() => update({ zoom })}>{Math.round(zoom * 100)}%</button>)
-              : [16, 19, 24].map(fontSize => <button key={fontSize} type="button" title={`字号 ${fontSize} 像素`} aria-pressed={settings.fontSize === fontSize} onClick={() => update({ fontSize })}>{fontSize}</button>)}
+          <div className="ribbon-row">
+            {!pdf && <div className="document-tools">
+              <ReadOnlyTool label="加粗"><b>B</b></ReadOnlyTool>
+              <ReadOnlyTool label="斜体"><i>I</i></ReadOnlyTool>
+              <ReadOnlyTool label="下划线"><u>U</u></ReadOnlyTool>
+            </div>}
+            <div className="ribbon-row ribbon-segment" role="group" aria-label={pdf ? '缩放预设' : '字号预设'}>
+              {pdf ? [0.75, 1, 1.25].map(zoom => <button key={zoom} type="button" title={`缩放到 ${Math.round(zoom * 100)}%`} aria-pressed={settings.zoom === zoom} onClick={() => update({ zoom })}>{Math.round(zoom * 100)}%</button>)
+                : [16, 19, 24].map(fontSize => <button key={fontSize} type="button" title={`字号 ${fontSize} 像素`} aria-pressed={settings.fontSize === fontSize} onClick={() => update({ fontSize })}>{fontSize}</button>)}
+            </div>
           </div>
         </RibbonGroup>
+        {!pdf && <RibbonGroup label="对齐" rows>
+          <div className="document-tools">
+            <ReadOnlyTool label="项目符号"><Icon name="bullets" size={15} /></ReadOnlyTool>
+            <ReadOnlyTool label="编号"><Icon name="numbering" size={15} /></ReadOnlyTool>
+          </div>
+          <div className="document-tools">
+            <ReadOnlyTool label="左对齐"><Icon name="alignLeft" size={15} /></ReadOnlyTool>
+            <ReadOnlyTool label="居中"><Icon name="alignCenter" size={15} /></ReadOnlyTool>
+            <ReadOnlyTool label="右对齐"><Icon name="alignRight" size={15} /></ReadOnlyTool>
+            <ReadOnlyTool label="两端对齐"><Icon name="justify" size={15} /></ReadOnlyTool>
+          </div>
+        </RibbonGroup>}
         <RibbonGroup label={pdf ? '显示' : '段落'} rows>
           {pdf ? <label className="ribbon-setting"><Icon name="contrast" size={14} /> 滤镜<select value={settings.pdfFilter} onChange={event => update({ pdfFilter: event.target.value as ReaderSettings['pdfFilter'] })}>
             <option value="none">原稿</option><option value="sepia">暖纸</option><option value="dark">反色</option>
@@ -122,10 +157,10 @@ export function DesktopToolbar(props: {
           <label className="ribbon-setting"><Icon name="margin" size={14} />正文宽度<input type="range" min="480" max="1400" step="20" value={settings.maxWidth} onChange={event => update({ maxWidth: Number(event.target.value) })} /><output>{settings.maxWidth}</output></label>
         </RibbonGroup>}
         {!pdf && <RibbonGroup label="样式" gallery>
-          {typePresets.map(preset => <button className="ribbon-preset" key={preset.label} type="button" title={`应用${preset.label}版式`}
+          {typePresets.map(preset => <button className="ribbon-preset" key={preset.label} type="button" aria-label={preset.label} title={`应用${preset.label}版式`}
             aria-pressed={Object.entries(preset.settings).every(([key, value]) => settings[key as keyof ReaderSettings] === value)} onClick={() => update(preset.settings)}>
-            <span aria-hidden="true" className={`ribbon-preset-sample ribbon-sample-${preset.settings.fontFamily}`} style={{ fontSize: preset.settings.fontSize }}>文 Aa</span>
-            {preset.label}
+            <span className={`ribbon-preset-sample ribbon-sample-${preset.settings.fontFamily}`} style={{ fontSize: preset.settings.fontSize }}>{preset.label}</span>
+            <span className="ribbon-preset-type" aria-hidden="true">{preset.settings.fontSize} px</span>
           </button>)}
         </RibbonGroup>}
         {props.format === 'epub' && <RibbonGroup label="阅读方式">

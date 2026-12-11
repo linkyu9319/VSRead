@@ -33,12 +33,13 @@ export interface OpenBook { book: BookRecord; textIndex?: TextIndex }
 export interface TextChunk { text: string; part: TextPart }
 export interface TextSearchHit { part: number; offset: number; title: string; snippet: string }
 export interface BinaryChunk { base64: string; total: number }
-export interface IdeShelfSyncResult { found: boolean; local: number; online: number; cached: number; failures: number }
+export interface ShelfSyncResult { found: boolean; local: number; online: number; cached: number; failures: number }
 
 export interface Requests extends OnlineRequests {
-  init: { args: undefined; result: Library & { initialView?: 'online'; initialFocus?: boolean } };
+  init: { args: undefined; result: Library & { initialView?: 'online'; initialFocus?: boolean; canSyncFromDesktop?: boolean } };
   import: { args: undefined; result: Library & { importedBookId?: string } };
-  'shelf.syncFromIde': { args: { onlyWhenEmpty: boolean }; result: { library: Library; report: IdeShelfSyncResult } };
+  'shelf.syncFromIde': { args: { onlyWhenEmpty: boolean }; result: { library: Library; report: ShelfSyncResult } };
+  'shelf.syncFromDesktop': { args: undefined; result: { library: Library; report: ShelfSyncResult } };
   open: { args: { id: string }; result: OpenBook };
   text: { args: { id: string; part: number }; result: TextChunk };
   'text.search': { args: { id: string; query: string }; result: TextSearchHit[] };

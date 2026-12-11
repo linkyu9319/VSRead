@@ -66,6 +66,13 @@ try {
   await expect(page.locator('.desktop-titlebar')).toHaveCSS('background-color', 'rgb(237, 241, 246)');
   await expect(page.locator('.desktop-ribbon')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(page.locator('.desktop-blank-stage')).toHaveCSS('background-color', 'rgb(228, 232, 239)');
+  for (const name of ['保存', '打印', '粘贴', '加粗', '左对齐']) {
+    const tool = page.getByRole('button', { name, exact: true });
+    await expect(tool).toBeVisible();
+    await expect(tool).toBeDisabled();
+  }
+  const blankSheet = await page.getByRole('region', { name: '空白文档' }).boundingBox();
+  assert(blankSheet && blankSheet.y < 160, '紧凑功能区应在窗口上方留出正文空间');
   await expect(page.getByRole('button', { name: '我的书架', exact: true })).toBeHidden();
   assert.equal(await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle()), '文档预览');
   if (process.platform === 'win32') {
@@ -161,7 +168,14 @@ try {
   await expect(page.getByRole('button', { name: '打开文件', exact: true })).toBeHidden();
   await page.keyboard.press('Escape');
   await tab('排版');
-  await page.screenshot({ path: path.join(testDirectory, 'desktop-preview.png') });
+  await page.screenshot({ path: path.join(testDirectory, 'desktop-preview.png'), scale: 'css' });
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(760, 660));
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBeLessThan(800);
+  await expect(page.getByRole('button', { name: '打开文件', exact: true })).toBeInViewport();
+  await page.getByRole('button', { name: '阅读设置', exact: true }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole('button', { name: '阅读设置', exact: true })).toBeInViewport();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth === innerWidth), '窄窗口的滚动范围应限制在功能区内部');
+  await desktop.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1240, 860));
   await page.getByRole('button', { name: '下一页' }).click();
   await expect.poll(() => page.locator('.txt-surface').evaluate(surface => surface.scrollTop)).toBeGreaterThan(0);
   await tab('导航');

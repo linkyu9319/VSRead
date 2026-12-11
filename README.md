@@ -36,7 +36,7 @@
 
 从 [GitHub Releases](https://github.com/linkyu9319/VSRead/releases/latest) 下载 `vsread-desktop-*-win32-x64.exe`，在 Windows 上双击运行。左上角文件夹可以导入本地电子书，“文件”中可打开书架和在线书源。文档默认以白纸样式显示，书名和章节目录收起，从“导航”可使用目录、查找及在线章节工具。书库和进度保存在 `%APPDATA%\VSRead Desktop`，更新时下载并运行新版 EXE 即可。
 
-同一 Windows 用户下，桌面版首次打开空书架时会导入 CodeBuddy 或 VS Code 已有的书籍、位置和章节缓存。随后可从桌面书架点击“从 IDE 同步书架”补进新书。两端安装支持进度同步的版本后，打开同一本本地书或同源在线书会恢复较新的位置。
+同一 Windows 用户下，桌面版首次打开空书架时会导入 CodeBuddy 或 VS Code 已有的书籍、位置和章节缓存。之后可在桌面书架点击“从 IDE 同步书架”，或在 IDE 书架点击“从桌面版同步书架”。同步会补充本地书籍、在线书籍与已缓存章节，两端独立管理各自的副本。打开同一本本地书籍或同源在线书籍时，会恢复两端较新的阅读位置。
 
 从源码运行使用 `npm run desktop`。执行 `npm run desktop:package` 可在 `dist/windows` 生成单文件便携 EXE，执行 `npm run desktop:test` 可在 Electron 中运行桌面端回归。
 

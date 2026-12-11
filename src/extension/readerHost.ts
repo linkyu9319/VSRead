@@ -1,4 +1,4 @@
-import { rename, rm, writeFile } from 'node:fs/promises';
+import { rename, writeFile } from 'node:fs/promises';
 import type { BookLibrary } from './library';
 import type { LibraryStore } from './store';
 import type { OnlineLibrary } from './online/library';
@@ -6,7 +6,7 @@ import { AggregateSearchManager } from './online/aggregateSearch';
 import { diagnosticError, type DiagnosticLog } from './diagnostics';
 import { windowsReadingProgressSync, type ReadingProgressSync } from './progressSync';
 import { isRecord, normalizeSettings, validateProgress } from '../shared/validation';
-import type { IdeShelfSyncResult, OpenBook, Requests, RpcRequest, RpcResponse, TextEncoding } from '../shared/model';
+import type { OpenBook, Requests, RpcRequest, RpcResponse, ShelfSyncResult, TextEncoding } from '../shared/model';
 import type { OnlineSearchResult, UpdateInstallResult, UpdateStatus } from '../shared/online';
 
 export interface ReaderPlatform {
@@ -14,7 +14,8 @@ export interface ReaderPlatform {
   setFocus(enabled: boolean): void;
   openLogs(): Promise<void>;
   importBooks(): Promise<string | undefined>;
-  syncFromIde?(onlyWhenEmpty: boolean): Promise<IdeShelfSyncResult>;
+  syncFromIde?(onlyWhenEmpty: boolean): Promise<ShelfSyncResult>;
+  syncFromDesktop?(): Promise<ShelfSyncResult>;
   confirmRemove(title: string): Promise<boolean>;
   selectExportFile(fileName: string): Promise<string | undefined>;
   updates: {
@@ -26,7 +27,7 @@ export interface ReaderPlatform {
   };
 }
 
-const localMethods = new Set(['init', 'import', 'shelf.syncFromIde', 'open', 'text', 'text.search', 'binary', 'progress', 'settings', 'metadata', 'encoding', 'pin', 'remove']);
+const localMethods = new Set(['init', 'import', 'shelf.syncFromIde', 'shelf.syncFromDesktop', 'open', 'text', 'text.search', 'binary', 'progress', 'settings', 'metadata', 'encoding', 'pin', 'remove']);
 
 export function createReaderSession({ libraryStore, library, online, log, platform, localError, onlineError, sync = windowsReadingProgressSync(log.write) }: {
   libraryStore: LibraryStore;
@@ -79,7 +80,7 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
         switch (request.method) {
           case 'init': {
             const initialView = platform.initialView();
-            result = { ...await librarySnapshot(), ...initialView };
+            result = { ...await librarySnapshot(), ...initialView, ...(platform.syncFromDesktop ? { canSyncFromDesktop: true } : {}) };
             break;
           }
           case 'focus': {
@@ -93,6 +94,13 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
             if (!platform.syncFromIde) throw new Error('请在桌面版同步 IDE 书架');
             if (onlineError) throw new Error(onlineError);
             const report = await platform.syncFromIde(args.onlyWhenEmpty === true);
+            result = { report, library: await librarySnapshot() };
+            break;
+          }
+          case 'shelf.syncFromDesktop': {
+            if (!platform.syncFromDesktop) throw new Error('请在同一台 Windows 电脑的 IDE 中同步桌面书架');
+            if (onlineError) throw new Error(onlineError);
+            const report = await platform.syncFromDesktop();
             result = { report, library: await librarySnapshot() };
             break;
           }
@@ -136,13 +144,7 @@ export function createReaderSession({ libraryStore, library, online, log, platfo
           }
           case 'remove': {
             const book = library.book(args.id);
-            if (await platform.confirmRemove(book.title)) {
-              libraryStore.data.books = libraryStore.data.books.filter(item => item.id !== book.id);
-              if (libraryStore.data.lastBookId === book.id) libraryStore.data.lastBookId = undefined;
-              library.evictTextIndex(book.id);
-              await libraryStore.save();
-              await rm(library.directory(book), { recursive: true, force: true });
-            }
+            if (await platform.confirmRemove(book.title)) await library.remove(book.id);
             result = libraryStore.data;
             break;
           }
